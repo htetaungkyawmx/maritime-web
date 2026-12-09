@@ -10,6 +10,7 @@ import { MetricsPanel } from './MetricsPanel';
 import { SearchForm } from './SearchForm';
 import { Summary } from './Summary';
 import { UploadPanel } from './UploadPanel';
+import { SentinelPanel } from './SentinelPanel';
 import { useAlertStream } from './useAlertStream';
 
 type Tab = 'alerts' | 'detections' | 'upload' | 'metrics';
@@ -214,13 +215,22 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
 
               {tab === 'upload' && (
                 <div className="stack">
-                  <UploadPanel
+                  <SentinelPanel
                     onDone={(id) => {
                       changeImage(id);
                       setTab('detections');
                     }}
                   />
-                  <AisPanel onDone={load} />
+                  <AisPanel image={images.find((i) => i.id === imageId)} onDone={load} />
+                  <details className="own-file">
+                    <summary>Upload your own picture</summary>
+                    <UploadPanel
+                      onDone={(id) => {
+                        changeImage(id);
+                        setTab('detections');
+                      }}
+                    />
+                  </details>
                 </div>
               )}
               {tab === 'metrics' && <MetricsPanel />}

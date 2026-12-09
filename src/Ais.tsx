@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, type AisImport, type VesselCheck } from './api';
+import { api, type AisImport, type SatImage, type VesselCheck } from './api';
 import { message, utc } from './format';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -42,8 +42,16 @@ export function AisSection({ check, coverage }: { check: VesselCheck | undefined
 }
 
 /** Loads a CSV file of AIS positions, to tell ships that report themselves from dark ones. */
-export function AisPanel({ onDone }: { onDone: () => void }) {
+/** Roughly the waters the Danish Maritime Authority's receivers hear, as the server checks. */
+function inDanishWaters(image: SatImage) {
+  const lon = (image.bbox[0] + image.bbox[2]) / 2;
+  const lat = (image.bbox[1] + image.bbox[3]) / 2;
+  return lon >= 2.5 && lon <= 17.5 && lat >= 53 && lat <= 59.5;
+}
+
+export function AisPanel({ image, onDone }: { image?: SatImage; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [fetching, setFetching] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<AisImport | null>(null);
   const [recent, setRecent] = useState<AisImport[]>([]);
@@ -69,27 +77,59 @@ export function AisPanel({ onDone }: { onDone: () => void }) {
     }
   }
 
+  async function fetchDanish(picture: SatImage) {
+    setFetching(true);
+    setError('');
+    setDone(null);
+    try {
+      const loaded = await api.danishAis(picture.id);
+      setDone(loaded.reduce((all, i) => ({
+        ...i,
+        positions: all.positions + i.positions,
+        ships: all.ships + i.ships,
+        duplicates: (all.duplicates ?? 0) + (i.duplicates ?? 0),
+        skipped: all.skipped + i.skipped,
+      })));
+      onDone();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setFetching(false);
+    }
+  }
+
   return (
     <form className="stack ais-form" onSubmit={submit}>
       <h3>AIS ship positions</h3>
       <p className="hint">
         Ships broadcast their position over AIS. A ship in a picture with no AIS signal is flagged as a possible dark vessel.
-        Use a CSV with MMSI, time, latitude and longitude columns. Files from NOAA MarineCadastre and the Danish Maritime
-        Authority work as they are. Times without a zone are read as UTC.
+        Use a CSV with MMSI, time, latitude and longitude columns, or a ZIP holding one. Files from NOAA MarineCadastre and
+        the Danish Maritime Authority work as they are. Times without a zone are read as UTC.
       </p>
+      {image && inDanishWaters(image) && (
+        <div className="stack danish">
+          <p className="hint">
+            The Danish Maritime Authority publishes every AIS position in Danish waters, free. Fetching downloads that day's
+            file (about 600 MB) and keeps only ships near the chosen picture within an hour of it. It takes a few minutes.
+          </p>
+          <button type="button" disabled={fetching || busy} onClick={() => fetchDanish(image)}>
+            {fetching ? 'Downloading and reading…' : 'Fetch real AIS for this picture'}
+          </button>
+        </div>
+      )}
       <label>
-        CSV file
-        <input name="file" type="file" accept=".csv,.txt" required />
+        CSV or ZIP file
+        <input name="file" type="file" accept=".csv,.txt,.zip" required />
       </label>
       {error && <p className="error" role="alert">{error}</p>}
       {done && (
         <p className="hint" role="status">
           Loaded {count(done.positions, 'position')} of {count(done.ships, 'ship')}{done.firstAt && ` · ${span(done)}`}
-          {(done.duplicates ?? 0) > 0 && ` · ${done.duplicates!.toLocaleString('en')} already loaded`}
-          {done.skipped > 0 && ` · ${count(done.skipped, 'row')} skipped`}
+          {(done.duplicates ?? 0) > 0 && ` · ${done.duplicates!.toLocaleString('en')} repeats left out`}
+          {done.skipped > 0 && ` · ${count(done.skipped, 'row')} with no ship or position left out`}
         </p>
       )}
-      <button disabled={busy}>{busy ? 'Loading…' : 'Load AIS positions'}</button>
+      <button disabled={busy || fetching}>{busy ? 'Loading…' : 'Load AIS positions'}</button>
       {recent.length > 0 && (
         <ul className="list compact">
           {recent.slice(0, 5).map((i) => (

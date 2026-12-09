@@ -165,6 +165,20 @@ export interface AisImport {
   createdAt: string;
 }
 
+/** A real Sentinel-1 radar picture that covers the chosen area. */
+export interface Scene {
+  id: string;
+  capturedAt: string;
+  satellite: string;
+  orbit: string | null;
+  relativeOrbit: number | null;
+  polarisations: string[];
+  coverPct: number;
+  /** set when this area of the picture is already in the dashboard */
+  importedImageId: string | null;
+  credit: string;
+}
+
 export interface Alert {
   id: string;
   detectionId: string;
@@ -246,6 +260,10 @@ export const api = {
   aisCheck: (imageId: string) => request<AisCheck>('GET', `/images/${imageId}/ais`),
   loadAis: (form: FormData) => request<AisImport>('POST', '/ais', form),
   aisImports: () => request<AisImport[]>('GET', '/ais'),
+  danishAis: (imageId: string) => request<AisImport[]>('POST', `/images/${imageId}/ais/danish`),
+  scenes: (bbox: number[], days: number) => request<Scene[]>('GET', `/sentinel/scenes?bbox=${bbox.join(',')}&days=${days}`),
+  importScene: (sceneId: string, bbox: number[]) =>
+    request<SatImage>('POST', '/sentinel/imports', { sceneId, minLon: bbox[0], minLat: bbox[1], maxLon: bbox[2], maxLat: bbox[3] }),
   analyse: (imageId: string) => request<Job>('POST', '/jobs', { imageId }),
   search: (form: FormData) => request<Job>('POST', '/searches', form),
 

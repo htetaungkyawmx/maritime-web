@@ -227,3 +227,12 @@ th { color: var(--muted); font-weight: 500; }
 .status.serious { color: var(--medium); }
 .list.compact li { padding: 2px 0; border: 0; font-size: 12px; }
 .ais-form { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 8px; }
+
+/* Real radar pictures */
+.sentinel h3, .ais-form h3 { margin: 0; font-size: 15px; }
+.scenes .card { padding: 8px 10px; }
+.scenes .open { gap: 2px; font-size: 13px; }
+.danish { gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
+.danish .hint { margin: 0; }
+.own-file { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 8px; }
+.own-file summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
