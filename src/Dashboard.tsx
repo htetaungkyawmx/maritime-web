@@ -1,0 +1,216 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, type Alert, type Detection, type Drift, type SatImage } from './api';
+import { Thumb } from './CloseUp';
+import { DetectionDetail } from './DetectionDetail';
+import { message, percent, pretty, utc } from './format';
+import { kind } from './kinds';
+import { MapView } from './MapView';
+import { MetricsPanel } from './MetricsPanel';
+import { SearchForm } from './SearchForm';
+import { Summary } from './Summary';
+import { UploadPanel } from './UploadPanel';
+import { useAlertStream } from './useAlertStream';
+
+type Tab = 'alerts' | 'detections' | 'upload' | 'metrics';
+
+export function Dashboard({ user, onLogout }: { user: string; onLogout: () => void }) {
+  const [tab, setTab] = useState<Tab>('alerts');
+  const [images, setImages] = useState<SatImage[]>([]);
+  const [imageId, setImageId] = useState(''); // empty = all images
+  const [detections, setDetections] = useState<Detection[]>([]);
+  const [minConfidence, setMinConfidence] = useState(0);
+  const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [selected, setSelected] = useState<Detection | null>(null);
+  const [drift, setDrift] = useState<Drift | null>(null);
+  const [hour, setHour] = useState(0);
+  const [error, setError] = useState('');
+
+  const fail = useCallback((e: unknown) => setError(message(e)), []);
+
+  // Answers can arrive out of order when the user switches quickly: only the newest may be shown.
+  const latestLoad = useRef(0);
+  const load = useCallback(async () => {
+    const mine = ++latestLoad.current;
+    try {
+      const [newImages, newDetections] = await Promise.all([api.images(), api.detections(imageId)]);
+      if (mine !== latestLoad.current) return;
+      setImages(newImages);
+      setDetections(newDetections);
+    } catch (e) {
+      fail(e);
+    }
+  }, [imageId, fail]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const connected = useAlertStream(
+    (alert) => {
+      setAlerts((old) => [alert, ...old.filter((a) => a.id !== alert.id)]);
+      load();
+    },
+    () => api.openAlerts().then(setAlerts, fail),
+  );
+
+  const selectedId = useRef('');
+  function select(d: Detection | null) {
+    selectedId.current = d?.id ?? '';
+    setSelected(d);
+    setDrift(null);
+    if (d)
+      api.driftHistory(d.id).then((history) => {
+        if (selectedId.current === d.id && history[0]) showDrift(history[0]);
+      }, fail);
+  }
+
+  function showDrift(d: Drift) {
+    setDrift(d);
+    setHour(d.hours);
+  }
+
+  function changeImage(id: string) {
+    select(null);
+    setImageId(id);
+  }
+
+  async function openAlert(alert: Alert) {
+    try {
+      const d = await api.detection(alert.detectionId);
+      setImageId(d.properties.imageId);
+      select(d);
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  async function acknowledge(alert: Alert) {
+    try {
+      await api.acknowledge(alert.id);
+      setAlerts((old) => old.filter((a) => a.id !== alert.id));
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  async function logout() {
+    try {
+      await api.logout();
+      onLogout();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  const visible = detections.filter((d) => d.properties.confidence >= minConfidence);
+  const tabs: [Tab, string][] = [
+    ['alerts', `Alerts (${alerts.length})`],
+    ['detections', `Detections (${visible.length})`],
+    ['upload', 'New image'],
+    ['metrics', 'Metrics'],
+  ];
+
+  return (
+    <div className="app">
+      <header>
+        <strong>Maritime Safety</strong>
+        <select aria-label="Image" value={imageId} onChange={(e) => changeImage(e.target.value)}>
+          <option value="">All images</option>
+          {images.map((i) => <option key={i.id} value={i.id}>{i.sensor} · {utc(i.capturedAt)} · {i.filename}</option>)}
+        </select>
+        {imageId && <a href={`#report/${imageId}`}>Report</a>}
+        <span className="spacer" />
+        <span className={connected ? 'live on' : 'live'}>{connected ? 'Live' : 'Reconnecting…'}</span>
+        <span className="muted">{user}</span>
+        <button className="link" onClick={logout}>Sign out</button>
+      </header>
+
+      <Summary detections={visible} alerts={alerts} images={imageId ? images.filter((i) => i.id === imageId) : images} />
+
+      <main>
+        <MapView image={images.find((i) => i.id === imageId)} detections={visible} selected={selected} drift={drift} hour={hour} onHour={setHour} onSelect={select} />
+
+        <aside>
+          {error && (
+            <p className="error" role="alert">{error} <button className="link" onClick={() => setError('')}>Dismiss</button></p>
+          )}
+          {selected ? (
+            <DetectionDetail
+              key={selected.id}
+              detection={selected}
+              drift={drift}
+              hour={hour}
+              onDrift={showDrift}
+              onReviewed={(d) => {
+                setSelected(d);
+                load();
+              }}
+              onBack={() => select(null)}
+            />
+          ) : (
+            <>
+              <nav className="tabs">
+                {tabs.map(([id, name]) => (
+                  <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{name}</button>
+                ))}
+              </nav>
+
+              {tab === 'alerts' && (
+                <ul className="list">
+                  {alerts.length === 0 && <li className="muted">No open alerts.</li>}
+                  {alerts.map((a) => (
+                    <li key={a.id} className={`card ${a.severity}`}>
+                      <button className="open with-thumb" onClick={() => openAlert(a)}>
+                        <Thumb id={a.detectionId} label={a.label} />
+                        <span className="text">
+                          <strong>{kind(a.label).icon} {a.severity} · {kind(a.label).name}</strong>
+                          <span className="muted">{percent(a.confidence)} confidence · {utc(a.createdAt)}</span>
+                        </span>
+                      </button>
+                      <button onClick={() => acknowledge(a)}>Acknowledge</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {tab === 'detections' && (
+                <div className="stack">
+                  {imageId && <SearchForm key={imageId} imageId={imageId} onDone={load} />}
+                  <label>
+                    Minimum confidence: {percent(minConfidence)}
+                    <input type="range" min="0" max="1" step="0.05" value={minConfidence} onChange={(e) => setMinConfidence(Number(e.target.value))} />
+                  </label>
+                  <ul className="list">
+                    {visible.length === 0 && <li className="muted">Nothing found.</li>}
+                    {visible.map((d) => (
+                      <li key={d.id} className="card">
+                        <button className="open with-thumb" onClick={() => select(d)}>
+                          <Thumb id={d.id} label={d.properties.label} />
+                          <span className="text">
+                            <strong><span className="dot" style={{ background: kind(d.properties.label).color }} />{kind(d.properties.label).icon} {kind(d.properties.label).name}</strong>
+                            <span className="muted">{percent(d.properties.confidence)} confidence</span>
+                          </span>
+                        </button>
+                        <span className={`badge ${d.properties.status}`}>{pretty(d.properties.status.toLowerCase())}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {tab === 'upload' && (
+                <UploadPanel
+                  onDone={(id) => {
+                    changeImage(id);
+                    setTab('detections');
+                  }}
+                />
+              )}
+              {tab === 'metrics' && <MetricsPanel />}
+            </>
+          )}
+        </aside>
+      </main>
+    </div>
+  );
+}

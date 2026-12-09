@@ -1,0 +1,231 @@
+import L from 'leaflet';
+import { Fragment, useEffect, useState } from 'react';
+import { AttributionControl, Circle, CircleMarker, ImageOverlay, MapContainer, Marker, Polygon, Polyline, Rectangle, TileLayer, Tooltip, useMap } from 'react-leaflet';
+import type { Detection, Drift, SatImage } from './api';
+import { area, distanceKm, percent } from './format';
+import { kind, type Kind } from './kinds';
+import { LayerPanel, useLayers } from './Layers';
+
+type Bounds = [[number, number], [number, number]];
+
+const DRIFT_COLOR = '#5cc8ff';
+const ZONE_COLOR = '#f1f5f9';
+/** Least to most crowded runs. */
+const HEAT = ['#ffe066', '#ffb020', '#ff7a3d', '#ff3b3b'];
+
+const rings = (zone: number[][][]) => zone.map((ring) => ring.map(([lon, lat]): [number, number] => [lat, lon]));
+
+/** A round badge with the object's icon; the ring shows whether it was checked, and which one is open. */
+function pin(k: Kind, status: Detection['properties']['status'], active: boolean) {
+  const size = active ? 38 : 30;
+  return L.divIcon({
+    className: '',
+    html: `<div class="pin ${status}${active ? ' active' : ''}" style="--c:${k.color}">${k.icon}</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  });
+}
+
+function around(points: [number, number][]): Bounds | null {
+  if (points.length === 0) return null;
+  const lats = points.map((p) => p[0]);
+  const lons = points.map((p) => p[1]);
+  return [[Math.min(...lats), Math.min(...lons)], [Math.max(...lats), Math.max(...lons)]];
+}
+
+/** Fits the map to the bounds, keeping clear of the layer panel (left) and the playback bar (bottom). */
+function Focus({ bounds, left, bottom }: { bounds: Bounds | null; left: number; bottom: number }) {
+  const map = useMap();
+  const key = JSON.stringify(bounds);
+  useEffect(() => {
+    const b = JSON.parse(key) as Bounds | null;
+    // Not animated: Leaflet ignores a new target while it is still animating to the last one.
+    // On a narrow map, giving the panel its full width would leave too little room to show anything.
+    const clear = Math.min(left, map.getSize().x * 0.3);
+    if (b) map.fitBounds(b, { paddingTopLeft: [clear, 40], paddingBottomRight: [40, bottom], maxZoom: 15, animate: false });
+    // Only a new place to show moves the map; opening the panel or a drift bar does not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, map]);
+  return null;
+}
+
+/**
+ * The drift runs at this hour as dots, hotter where they crowd together. All on one canvas: there are many,
+ * and they are redrawn every hour while playing.
+ */
+function Cloud({ points }: { points: [number, number][] }) {
+  const map = useMap();
+  const [renderer] = useState(() => L.canvas({ padding: 0.5 }));
+  useEffect(() => {
+    const layer = L.layerGroup().addTo(map);
+    const scale = Math.cos((points[0]?.[1] ?? 0) * (Math.PI / 180));
+    // How crowded: the distance to the 8th nearest other run (small = crowded).
+    const crowd = points.map(([lon, lat]) => {
+      const d = points.map(([x, y]) => ((x - lon) * scale) ** 2 + (y - lat) ** 2).sort((a, b) => a - b);
+      return d[Math.min(8, d.length - 1)];
+    });
+    const order = points.map((_, i) => i).sort((a, b) => crowd[b] - crowd[a]); // sparse first, so crowded dots sit on top
+    order.forEach((i, rank) => {
+      const [lon, lat] = points[i];
+      const color = HEAT[Math.min(HEAT.length - 1, Math.floor((rank / points.length) * HEAT.length))];
+      L.circleMarker([lat, lon], { renderer, radius: 3, stroke: false, fillColor: color, fillOpacity: 0.85, interactive: false }).addTo(layer);
+    });
+    return () => {
+      layer.remove();
+    };
+  }, [map, renderer, points]);
+  return null;
+}
+
+const Icon = {
+  restart: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h2v10H3zM13 3v10L6 8z" /></svg>,
+  play: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11L13.5 8z" /></svg>,
+  pause: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3h3v10H4zM9 3h3v10H9z" /></svg>,
+};
+
+/** Plays the drift hour by hour, like a video, with the distance and search area at each hour. */
+function Playback({ drift, hour, onHour }: { drift: Drift; hour: number; onHour: (hour: number) => void }) {
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const end = drift.hours;
+
+  useEffect(() => {
+    if (!playing) return;
+    if (hour >= end) {
+      setPlaying(false);
+      return;
+    }
+    const timer = setTimeout(() => onHour(hour + 1), 600 / speed);
+    return () => clearTimeout(timer);
+  }, [playing, hour, speed, end, onHour]);
+
+  function toggle() {
+    if (!playing && hour >= end) onHour(0);
+    setPlaying(!playing);
+  }
+
+  const step = drift.path[hour];
+  const zone = drift.spread?.hours[hour];
+  return (
+    <div className="playback">
+      <button className="icon" aria-label="Back to the start" title="Back to the start" onClick={() => { setPlaying(false); onHour(0); }}>{Icon.restart}</button>
+      <button className="icon play" aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? Icon.pause : Icon.play}</button>
+      <div className="speeds" role="group" aria-label="Speed">
+        {[1, 2, 4].map((x) => <button key={x} aria-pressed={speed === x} onClick={() => setSpeed(x)}>×{x}</button>)}
+      </div>
+      <label className="scrub">
+        <input type="range" min={0} max={end} value={hour} aria-label="Hour"
+          onChange={(e) => { setPlaying(false); onHour(Number(e.target.value)); }} />
+        <span className="ends"><span>T0</span><span>T+{end}h</span></span>
+      </label>
+      <dl className="readout">
+        <div><dt>Time</dt><dd>T+{hour}h</dd></div>
+        <div><dt>Distance</dt><dd>{distanceKm(drift.path[0], step).toFixed(1)} km</dd></div>
+        {zone && <div><dt>Zone 90%</dt><dd>{area(zone.area90Km2)}</dd></div>}
+      </dl>
+    </div>
+  );
+}
+
+/** Draws the satellite picture itself, or nothing when the server has no preview for it. */
+function Picture({ image, bounds, opacity }: { image: SatImage; bounds: Bounds; opacity: number }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return <ImageOverlay url={`/api/v1/images/${image.id}/preview`} bounds={bounds} opacity={opacity} eventHandlers={{ error: () => setFailed(true) }} />;
+}
+
+interface Props {
+  image: SatImage | undefined;
+  detections: Detection[];
+  selected: Detection | null;
+  drift: Drift | null;
+  hour: number;
+  onHour: (hour: number) => void;
+  onSelect: (d: Detection) => void;
+}
+
+export function MapView({ image, detections, selected, drift, hour, onHour, onSelect }: Props) {
+  const box: Bounds | null = image ? [[image.bbox[1], image.bbox[0]], [image.bbox[3], image.bbox[2]]] : null;
+  const route = drift?.path.map((s): [number, number] => [s.lat, s.lon]) ?? [];
+  const step = drift?.path[hour];
+  const zone = drift?.spread?.hours[hour];
+  const cloud = drift?.spread?.hours.flatMap((h) => h.zone90.flat().map(([lon, lat]): [number, number] => [lat, lon])) ?? [];
+  const here = selected && around([[selected.geometry.coordinates[1], selected.geometry.coordinates[0]]]);
+  const focus = around([...route, ...cloud]) ?? here ?? box ?? around(detections.map((d) => [d.geometry.coordinates[1], d.geometry.coordinates[0]]));
+
+  const [layers, setLayers] = useLayers();
+  const counts = [...detections.reduce((m, d) => m.set(d.properties.label, (m.get(d.properties.label) ?? 0) + 1), new Map<string, number>())];
+  // The open one stays on the map even when its kind is switched off.
+  const onMap = detections.filter((d) => d.id === selected?.id || !layers.hidden.includes(d.properties.label));
+
+  return (
+    <div className="map-wrap">
+    {/* No + and − buttons: the mouse wheel, a trackpad pinch or a double click zoom. */}
+    <MapContainer center={[1.25, 103.85]} zoom={9} className="map" zoomControl={false} attributionControl={false}>
+      {/* The OpenStreetMap credit must stay visible (its licence requires it); only Leaflet's own prefix goes. */}
+      <AttributionControl position="bottomright" prefix={false} />
+      <TileLayer
+        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        className="tiles"
+      />
+      <Focus bounds={focus} left={layers.collapsed ? 40 : 270} bottom={drift ? 110 : 40} />
+      {image && box && layers.picture && <Picture key={image.id} image={image} bounds={box} opacity={layers.opacity} />}
+      {box && <Rectangle bounds={box} pathOptions={{ color: '#8ea3bd', weight: 1, fill: false, dashArray: '4 4' }} interactive={false} />}
+
+      {onMap.map((d) => {
+        const [lon, lat] = d.geometry.coordinates;
+        const active = d.id === selected?.id;
+        const k = kind(d.properties.label);
+        const { status } = d.properties;
+        const faded = status === 'REJECTED';
+        const ring = d.properties.outline?.map(([x, y]): [number, number] => [y, x]);
+        // Leaflet only reads the style and icon it was created with, so state goes in the key.
+        const key = d.id + active + status + layers.labels;
+        return (
+          <Fragment key={d.id}>
+            {ring && (
+              <Polygon
+                key={'shape' + key}
+                positions={ring}
+                pathOptions={{ color: k.color, weight: active ? 3 : 2, opacity: faded ? 0.4 : 1, fillColor: k.color, fillOpacity: faded ? 0.05 : 0.3 }}
+                eventHandlers={{ click: () => onSelect(d) }}
+              />
+            )}
+            <Marker key={'pin' + key} position={[lat, lon]} icon={pin(k, status, active)} opacity={faded ? 0.5 : 1} eventHandlers={{ click: () => onSelect(d) }}>
+              <Tooltip permanent={layers.labels} direction="right" offset={[active ? 20 : 16, 0]} className="tag">
+                {k.name} · {percent(d.properties.confidence)}
+                {status === 'CONFIRMED' && ' ✓'}
+                {status === 'REJECTED' && ' · false alarm'}
+              </Tooltip>
+            </Marker>
+          </Fragment>
+        );
+      })}
+
+      {step && (
+        <>
+          {zone && layers.zones && (
+            <>
+              <Polygon positions={rings(zone.zone90)} pathOptions={{ color: ZONE_COLOR, weight: 1.5, dashArray: '5 5', fillColor: ZONE_COLOR, fillOpacity: 0.05 }} interactive={false} />
+              <Polygon positions={rings(zone.zone50)} pathOptions={{ color: ZONE_COLOR, weight: 2, fillColor: ZONE_COLOR, fillOpacity: 0.1 }} interactive={false} />
+            </>
+          )}
+          {zone && layers.cloud && <Cloud points={zone.points} />}
+          {!zone && layers.zones && (
+            <Circle center={[step.lat, step.lon]} radius={step.radiusKm * 1000} pathOptions={{ color: DRIFT_COLOR, weight: 1, fillOpacity: 0.15 }} interactive={false} />
+          )}
+          {layers.route && (
+            <>
+              <Polyline positions={route} pathOptions={{ color: DRIFT_COLOR, weight: 3, dashArray: '6 6' }} interactive={false} />
+              <CircleMarker center={[step.lat, step.lon]} radius={6} pathOptions={{ color: '#ffffff', weight: 2, fillColor: DRIFT_COLOR, fillOpacity: 1 }} interactive={false} />
+            </>
+          )}
+        </>
+      )}
+    </MapContainer>
+    <LayerPanel layers={layers} onChange={setLayers} counts={counts} hasPicture={!!image} hasSpread={step ? !!zone : null} />
+    {drift && <Playback key={drift.id} drift={drift} hour={hour} onHour={onHour} />}
+    </div>
+  );
+}
