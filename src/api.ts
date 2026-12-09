@@ -113,10 +113,64 @@ export interface SeaState {
   source: string;
 }
 
+/** An AIS ship where it was when the picture was taken. */
+export interface AisShip {
+  mmsi: number;
+  name: string | null;
+  type: string | null;
+  lat: number;
+  lon: number;
+  sogKn: number | null;
+  /** the direction it moves in, degrees from north */
+  cogDeg: number | null;
+  reportAt: string;
+  /** how the position was worked out, in words */
+  how: string;
+  toleranceM: number;
+  /** the vessel in the picture it matches, if any */
+  detectionId: string | null;
+  /** NOT_SEEN: AIS says a ship is here but the picture shows none; NEAR_SHORE: in port, where the detector does not look */
+  seen: 'MATCHED' | 'NOT_SEEN' | 'NEAR_SHORE' | null;
+}
+
+export interface VesselCheck {
+  detectionId: string;
+  /** DARK: no AIS ship explains it; NO_AIS_DATA: nothing loaded to check against */
+  verdict: 'MATCHED' | 'DARK' | 'NO_AIS_DATA';
+  ship: AisShip | null;
+  distanceM: number | null;
+  explanation: string;
+}
+
+export interface AisCheck {
+  imageId: string;
+  capturedAt: string;
+  covered: boolean;
+  coverage: string;
+  vessels: VesselCheck[];
+  ships: AisShip[];
+}
+
+export interface AisImport {
+  id: string;
+  filename: string;
+  positions: number;
+  /** only known right after loading */
+  duplicates: number | null;
+  skipped: number;
+  ships: number;
+  firstAt: string | null;
+  lastAt: string | null;
+  importedBy: string;
+  createdAt: string;
+}
+
 export interface Alert {
   id: string;
   detectionId: string;
   severity: 'HIGH' | 'MEDIUM';
+  /** DARK_VESSEL: a ship that does not report itself over AIS */
+  kind: 'HAZARD' | 'DARK_VESSEL';
   message: string;
   label: string;
   confidence: number;
@@ -189,6 +243,9 @@ export const api = {
 
   images: () => request<SatImage[]>('GET', '/images'),
   upload: (form: FormData) => request<SatImage>('POST', '/images', form),
+  aisCheck: (imageId: string) => request<AisCheck>('GET', `/images/${imageId}/ais`),
+  loadAis: (form: FormData) => request<AisImport>('POST', '/ais', form),
+  aisImports: () => request<AisImport[]>('GET', '/ais'),
   analyse: (imageId: string) => request<Job>('POST', '/jobs', { imageId }),
   search: (form: FormData) => request<Job>('POST', '/searches', form),
 

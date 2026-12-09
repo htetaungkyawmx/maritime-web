@@ -12,10 +12,12 @@ export interface Layers {
   route: boolean;
   cloud: boolean;
   zones: boolean;
+  /** AIS ships where they were when the picture was taken */
+  ais: boolean;
   collapsed: boolean;
 }
 
-const DEFAULT: Layers = { picture: true, opacity: 0.85, labels: true, hidden: [], route: true, cloud: true, zones: true, collapsed: false };
+const DEFAULT: Layers = { picture: true, opacity: 0.85, labels: true, hidden: [], route: true, cloud: true, zones: true, ais: true, collapsed: false };
 const KEY = 'maritime.layers';
 
 export function useLayers() {
@@ -57,10 +59,14 @@ interface Props {
   hasPicture: boolean;
   /** null when no drift is shown; false for an old one drawn without its runs */
   hasSpread: boolean | null;
+  /** AIS ships in the shown pictures, or null when no AIS data reaches them */
+  aisShips: number | null;
+  /** vessels in the pictures with no AIS signal */
+  dark: number;
 }
 
 /** Shows and hides what the map draws; it is also the map's legend. */
-export function LayerPanel({ layers, onChange, counts, hasPicture, hasSpread }: Props) {
+export function LayerPanel({ layers, onChange, counts, hasPicture, hasSpread, aisShips, dark }: Props) {
   if (layers.collapsed) {
     return (
       <button className="layers-open" onClick={() => onChange({ collapsed: false })} aria-expanded="false">
@@ -107,6 +113,18 @@ export function LayerPanel({ layers, onChange, counts, hasPicture, hasSpread }: 
         );
       })}
 
+      {aisShips !== null && (
+        <>
+          <h4>AIS</h4>
+          <Row on={layers.ais} onToggle={() => onChange({ ais: !layers.ais })} swatch={<ShipIcon />}>
+            AIS ships <span className="count">{aisShips}</span>
+          </Row>
+          {dark > 0 && (
+            <p className="layer-note"><span className="dark-key" aria-hidden="true" /> Vessel with no AIS signal <span className="count">{dark}</span></p>
+          )}
+        </>
+      )}
+
       {hasSpread !== null && (
         <>
           <h4>Drift</h4>
@@ -124,6 +142,15 @@ export function LayerPanel({ layers, onChange, counts, hasPicture, hasSpread }: 
         </>
       )}
     </section>
+  );
+}
+
+/** An AIS ship: an arrow pointing where it is going. */
+export function ShipIcon({ toward = 0, className = 'swatch ship' }: { toward?: number; className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 16 16" aria-hidden="true" style={{ transform: `rotate(${toward}deg)` }}>
+      <path d="M8 1.5 12.5 14 8 11.5 3.5 14z" />
+    </svg>
   );
 }
 

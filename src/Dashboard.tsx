@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type Alert, type Detection, type Drift, type SatImage } from './api';
+import { AisPanel } from './Ais';
+import { api, type AisCheck, type Alert, type Detection, type Drift, type SatImage } from './api';
 import { Thumb } from './CloseUp';
 import { DetectionDetail } from './DetectionDetail';
 import { message, percent, pretty, utc } from './format';
@@ -18,6 +19,8 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
   const [images, setImages] = useState<SatImage[]>([]);
   const [imageId, setImageId] = useState(''); // empty = all images
   const [detections, setDetections] = useState<Detection[]>([]);
+  /** each shown picture checked against AIS */
+  const [checks, setChecks] = useState<AisCheck[]>([]);
   const [minConfidence, setMinConfidence] = useState(0);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [selected, setSelected] = useState<Detection | null>(null);
@@ -36,6 +39,10 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
       if (mine !== latestLoad.current) return;
       setImages(newImages);
       setDetections(newDetections);
+      const shown = imageId ? [imageId] : [...new Set(newDetections.map((d) => d.properties.imageId))];
+      const newChecks = await Promise.all(shown.map((id) => api.aisCheck(id).catch(() => null)));
+      if (mine !== latestLoad.current) return;
+      setChecks(newChecks.filter((c): c is AisCheck => c !== null));
     } catch (e) {
       fail(e);
     }
@@ -103,6 +110,7 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
   }
 
   const visible = detections.filter((d) => d.properties.confidence >= minConfidence);
+  const vessels = new Map(checks.flatMap((c) => c.vessels.map((v) => [v.detectionId, v] as const)));
   const tabs: [Tab, string][] = [
     ['alerts', `Alerts (${alerts.length})`],
     ['detections', `Detections (${visible.length})`],
@@ -125,10 +133,10 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
         <button className="link" onClick={logout}>Sign out</button>
       </header>
 
-      <Summary detections={visible} alerts={alerts} images={imageId ? images.filter((i) => i.id === imageId) : images} />
+      <Summary detections={visible} alerts={alerts} images={imageId ? images.filter((i) => i.id === imageId) : images} checks={checks} />
 
       <main>
-        <MapView image={images.find((i) => i.id === imageId)} detections={visible} selected={selected} drift={drift} hour={hour} onHour={setHour} onSelect={select} />
+        <MapView image={images.find((i) => i.id === imageId)} detections={visible} checks={checks} selected={selected} drift={drift} hour={hour} onHour={setHour} onSelect={select} />
 
         <aside>
           {error && (
@@ -138,6 +146,8 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
             <DetectionDetail
               key={selected.id}
               detection={selected}
+              ais={vessels.get(selected.id)}
+              aisCoverage={checks.find((c) => c.imageId === selected.properties.imageId)?.coverage}
               drift={drift}
               hour={hour}
               onDrift={showDrift}
@@ -163,7 +173,7 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
                       <button className="open with-thumb" onClick={() => openAlert(a)}>
                         <Thumb id={a.detectionId} label={a.label} />
                         <span className="text">
-                          <strong>{kind(a.label).icon} {a.severity} · {kind(a.label).name}</strong>
+                          <strong>{kind(a.label).icon} {a.severity} · {a.kind === 'DARK_VESSEL' ? 'Vessel with no AIS' : kind(a.label).name}</strong>
                           <span className="muted">{percent(a.confidence)} confidence · {utc(a.createdAt)}</span>
                         </span>
                       </button>
@@ -188,7 +198,11 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
                           <Thumb id={d.id} label={d.properties.label} />
                           <span className="text">
                             <strong><span className="dot" style={{ background: kind(d.properties.label).color }} />{kind(d.properties.label).icon} {kind(d.properties.label).name}</strong>
-                            <span className="muted">{percent(d.properties.confidence)} confidence</span>
+                            <span className="muted">
+                              {percent(d.properties.confidence)} confidence
+                              {vessels.get(d.id)?.verdict === 'DARK' && <> · <span className="no-ais">no AIS</span></>}
+                              {vessels.get(d.id)?.verdict === 'MATCHED' && ` · ${vessels.get(d.id)!.ship!.name ?? 'on AIS'}`}
+                            </span>
                           </span>
                         </button>
                         <span className={`badge ${d.properties.status}`}>{pretty(d.properties.status.toLowerCase())}</span>
@@ -199,12 +213,15 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
               )}
 
               {tab === 'upload' && (
-                <UploadPanel
-                  onDone={(id) => {
-                    changeImage(id);
-                    setTab('detections');
-                  }}
-                />
+                <div className="stack">
+                  <UploadPanel
+                    onDone={(id) => {
+                      changeImage(id);
+                      setTab('detections');
+                    }}
+                  />
+                  <AisPanel onDone={load} />
+                </div>
               )}
               {tab === 'metrics' && <MetricsPanel />}
             </>

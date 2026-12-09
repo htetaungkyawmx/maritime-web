@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import { Fragment, useEffect, useState } from 'react';
 import { AttributionControl, Circle, CircleMarker, ImageOverlay, MapContainer, Marker, Polygon, Polyline, Rectangle, TileLayer, Tooltip, useMap } from 'react-leaflet';
-import type { Detection, Drift, SatImage } from './api';
+import type { AisCheck, AisShip, Detection, Drift, SatImage } from './api';
 import { area, distanceKm, percent } from './format';
 import { kind, type Kind } from './kinds';
 import { LayerPanel, useLayers } from './Layers';
@@ -15,16 +15,40 @@ const HEAT = ['#ffe066', '#ffb020', '#ff7a3d', '#ff3b3b'];
 
 const rings = (zone: number[][][]) => zone.map((ring) => ring.map(([lon, lat]): [number, number] => [lat, lon]));
 
-/** A round badge with the object's icon; the ring shows whether it was checked, and which one is open. */
-function pin(k: Kind, status: Detection['properties']['status'], active: boolean) {
+/**
+ * A round badge with the object's icon; the ring shows whether it was checked, and which one is open.
+ * A vessel with no AIS signal gets a warning mark; one on AIS a small arrow showing where it is heading.
+ */
+function pin(k: Kind, status: Detection['properties']['status'], active: boolean, ais: 'dark' | AisShip | undefined) {
   const size = active ? 38 : 30;
+  const badge = ais && ais !== 'dark'
+    ? `<svg class="ais-badge" viewBox="0 0 16 16"><path d="M8 2.5 12 13 8 11 4 13z" style="transform:rotate(${ais.cogDeg ?? 0}deg);transform-origin:8px 8px"/></svg>`
+    : '';
   return L.divIcon({
     className: '',
-    html: `<div class="pin ${status}${active ? ' active' : ''}" style="--c:${k.color}">${k.icon}</div>`,
+    html: `<div class="pin ${status}${active ? ' active' : ''}${ais === 'dark' ? ' dark' : ''}" style="--c:${k.color}">${k.icon}${badge}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
 }
+
+/** An AIS ship: an arrow pointing where it is going, hollow when the picture shows no ship there. */
+function aisIcon(ship: AisShip) {
+  const toward = ship.cogDeg ?? 0;
+  const shape = ship.cogDeg === null ? '<circle cx="8" cy="8" r="4"/>' : '<path d="M8 1.5 12.5 14 8 11.5 3.5 14z"/>';
+  return L.divIcon({
+    className: '',
+    html: `<svg class="ais-ship ${ship.seen ?? ''}" viewBox="0 0 16 16" style="transform:rotate(${toward}deg)">${shape}</svg>`,
+    iconSize: [18, 18],
+    iconAnchor: [9, 9],
+  });
+}
+
+const SEEN_NOTE: Record<string, string> = {
+  MATCHED: 'matches the ship in the picture',
+  NOT_SEEN: 'no ship in the picture here',
+  NEAR_SHORE: 'in port or by the shore',
+};
 
 function around(points: [number, number][]): Bounds | null {
   if (points.length === 0) return null;
@@ -137,6 +161,8 @@ function Picture({ image, bounds, opacity }: { image: SatImage; bounds: Bounds; 
 interface Props {
   image: SatImage | undefined;
   detections: Detection[];
+  /** the shown pictures checked against AIS */
+  checks: AisCheck[];
   selected: Detection | null;
   drift: Drift | null;
   hour: number;
@@ -144,7 +170,7 @@ interface Props {
   onSelect: (d: Detection) => void;
 }
 
-export function MapView({ image, detections, selected, drift, hour, onHour, onSelect }: Props) {
+export function MapView({ image, detections, checks, selected, drift, hour, onHour, onSelect }: Props) {
   const box: Bounds | null = image ? [[image.bbox[1], image.bbox[0]], [image.bbox[3], image.bbox[2]]] : null;
   const route = drift?.path.map((s): [number, number] => [s.lat, s.lon]) ?? [];
   const step = drift?.path[hour];
@@ -157,6 +183,11 @@ export function MapView({ image, detections, selected, drift, hour, onHour, onSe
   const counts = [...detections.reduce((m, d) => m.set(d.properties.label, (m.get(d.properties.label) ?? 0) + 1), new Map<string, number>())];
   // The open one stays on the map even when its kind is switched off.
   const onMap = detections.filter((d) => d.id === selected?.id || !layers.hidden.includes(d.properties.label));
+  const dark = new Set(checks.flatMap((c) => c.vessels.filter((v) => v.verdict === 'DARK').map((v) => v.detectionId)));
+  const onAis = new Map(checks.flatMap((c) => c.vessels.filter((v) => v.ship).map((v) => [v.detectionId, v.ship!] as const)));
+  const covered = checks.some((c) => c.covered);
+  const ships = checks.flatMap((c) => c.ships);
+  const where = new Map(detections.map((d) => [d.id, [d.geometry.coordinates[1], d.geometry.coordinates[0]] as [number, number]]));
 
   return (
     <div className="map-wrap">
@@ -181,7 +212,9 @@ export function MapView({ image, detections, selected, drift, hour, onHour, onSe
         const faded = status === 'REJECTED';
         const ring = d.properties.outline?.map(([x, y]): [number, number] => [y, x]);
         // Leaflet only reads the style and icon it was created with, so state goes in the key.
-        const key = d.id + active + status + layers.labels;
+        const isDark = dark.has(d.id);
+        const ship = onAis.get(d.id);
+        const key = d.id + active + status + layers.labels + isDark + (ship?.mmsi ?? '');
         return (
           <Fragment key={d.id}>
             {ring && (
@@ -192,11 +225,31 @@ export function MapView({ image, detections, selected, drift, hour, onHour, onSe
                 eventHandlers={{ click: () => onSelect(d) }}
               />
             )}
-            <Marker key={'pin' + key} position={[lat, lon]} icon={pin(k, status, active)} opacity={faded ? 0.5 : 1} eventHandlers={{ click: () => onSelect(d) }}>
+            <Marker key={'pin' + key} position={[lat, lon]} icon={pin(k, status, active, isDark ? 'dark' : ship)} opacity={faded ? 0.5 : 1} eventHandlers={{ click: () => onSelect(d) }}>
               <Tooltip permanent={layers.labels} direction="right" offset={[active ? 20 : 16, 0]} className="tag">
                 {k.name} · {percent(d.properties.confidence)}
                 {status === 'CONFIRMED' && ' ✓'}
                 {status === 'REJECTED' && ' · false alarm'}
+                {isDark && ' · no AIS'}
+                {ship && ` · ${ship.name ?? `MMSI ${ship.mmsi}`}`}
+              </Tooltip>
+            </Marker>
+          </Fragment>
+        );
+      })}
+
+      {layers.ais && ships.map((s) => {
+        const seenAt = s.detectionId ? where.get(s.detectionId) : undefined;
+        return (
+          <Fragment key={`${s.mmsi}-${s.detectionId}`}>
+            {seenAt && (
+              <Polyline positions={[[s.lat, s.lon], seenAt]} pathOptions={{ color: '#e6edf5', weight: 1.5, dashArray: '2 4', opacity: 0.8 }} interactive={false} />
+            )}
+            <Marker key={`${s.mmsi}-${layers.labels}`} position={[s.lat, s.lon]} icon={aisIcon(s)} zIndexOffset={-100}>
+              {/* An AIS ship the picture does not show is worth a look: it keeps its name on the map. */}
+              <Tooltip permanent={layers.labels && s.seen === 'NOT_SEEN'} direction="right" offset={[10, 0]} className="tag">
+                AIS · {s.name ?? `MMSI ${s.mmsi}`}{s.sogKn !== null && ` · ${s.sogKn.toFixed(1)} kn`}
+                {s.seen && ` · ${SEEN_NOTE[s.seen]}`}
               </Tooltip>
             </Marker>
           </Fragment>
@@ -224,7 +277,8 @@ export function MapView({ image, detections, selected, drift, hour, onHour, onSe
         </>
       )}
     </MapContainer>
-    <LayerPanel layers={layers} onChange={setLayers} counts={counts} hasPicture={!!image} hasSpread={step ? !!zone : null} />
+    <LayerPanel layers={layers} onChange={setLayers} counts={counts} hasPicture={!!image} hasSpread={step ? !!zone : null}
+      aisShips={covered ? ships.length : null} dark={detections.filter((d) => dark.has(d.id)).length} />
     {drift && <Playback key={drift.id} drift={drift} hour={hour} onHour={onHour} />}
     </div>
   );

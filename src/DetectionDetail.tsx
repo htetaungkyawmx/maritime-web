@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { api, type Detection, type Drift, type DriftInput, type Explanation, type Status } from './api';
+import { AisSection } from './Ais';
+import { api, type Detection, type Drift, type DriftInput, type Explanation, type Status, type VesselCheck } from './api';
 import { area, isMock, message, percent, position, pretty, utc } from './format';
 import { CloseUpFigure } from './CloseUp';
 import { SeaCard } from './SeaCard';
@@ -20,6 +21,9 @@ export function Why({ explanation }: { explanation: Explanation }) {
 
 interface Props {
   detection: Detection;
+  /** for vessels: whether it reports itself over AIS */
+  ais?: VesselCheck;
+  aisCoverage?: string;
   drift: Drift | null;
   hour: number;
   onDrift: (drift: Drift) => void;
@@ -27,7 +31,7 @@ interface Props {
   onBack: () => void;
 }
 
-export function DetectionDetail({ detection, drift, hour, onDrift, onReviewed, onBack }: Props) {
+export function DetectionDetail({ detection, ais, aisCoverage, drift, hour, onDrift, onReviewed, onBack }: Props) {
   const p = detection.properties;
   const [lon, lat] = detection.geometry.coordinates;
   const [note, setNote] = useState(p.reviewNote ?? '');
@@ -77,6 +81,7 @@ export function DetectionDetail({ detection, drift, hour, onDrift, onReviewed, o
           <span className={`badge ${p.status}`}>{pretty(p.status.toLowerCase())}</span>{' '}
           <span className="badge">{percent(p.confidence)} confidence</span>{' '}
           {isMock(p.model) && <span className="badge mock">Simulated</span>}
+          {ais?.verdict === 'DARK' && <>{' '}<span className="badge dark"><span aria-hidden="true">⚠ </span>No AIS signal</span></>}
         </p>
       </div>
 
@@ -86,6 +91,8 @@ export function DetectionDetail({ detection, drift, hour, onDrift, onReviewed, o
         <h3>Why it was flagged</h3>
         <Why explanation={p.explanation} />
       </section>
+
+      <AisSection check={ais} coverage={aisCoverage} />
 
       <section className="stack">
         <h3>Review</h3>

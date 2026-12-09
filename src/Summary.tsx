@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Alert, Detection, SatImage } from './api';
+import type { AisCheck, Alert, Detection, SatImage } from './api';
 import { area, utc } from './format';
 import { kind } from './kinds';
 
@@ -52,10 +52,12 @@ interface Props {
   alerts: Alert[];
   /** the chosen picture, or every picture when none is chosen */
   images: SatImage[];
+  /** those pictures checked against AIS */
+  checks: AisCheck[];
 }
 
 /** Headline numbers for whoever is on watch. They count what the map shows; false alarms are left out. */
-export function Summary({ detections, alerts, images }: Props) {
+export function Summary({ detections, alerts, images, checks }: Props) {
   const now = useNow();
   const live = detections.filter((d) => d.properties.status !== 'REJECTED');
 
@@ -70,6 +72,12 @@ export function Summary({ detections, alerts, images }: Props) {
 
   const reviewed = detections.filter((d) => d.properties.status !== 'UNVERIFIED');
   const confirmed = reviewed.filter((d) => d.properties.status === 'CONFIRMED').length;
+
+  const shown = new Set(live.map((d) => d.id));
+  const vessels = checks.flatMap((c) => c.vessels).filter((v) => shown.has(v.detectionId));
+  const dark = vessels.filter((v) => v.verdict === 'DARK').length;
+  const onAis = vessels.filter((v) => v.verdict === 'MATCHED').length;
+  const checked = vessels.filter((v) => v.verdict !== 'NO_AIS_DATA').length;
 
   const latest = images.reduce<SatImage | null>((a, b) => (!a || b.capturedAt > a.capturedAt ? b : a), null);
 
@@ -97,6 +105,17 @@ export function Summary({ detections, alerts, images }: Props) {
 
       <Tile label="Oil on the water" value={slicks.length ? area(slickKm2) : '–'}>
         {slicks.length ? plural(slicks.length, 'slick') : 'No slick found'}
+      </Tile>
+
+      <Tile label="Ships with no AIS" value={checked ? String(dark) : '–'}>
+        {checked === 0 ? (
+          vessels.length ? 'No AIS data loaded' : 'No ships found'
+        ) : (
+          <>
+            {dark > 0 && <span className="status serious" aria-hidden="true">▲</span>}
+            {onAis} of {checked} ship{checked === 1 ? '' : 's'} on AIS
+          </>
+        )}
       </Tile>
 
       <Tile label="Checked by an operator" value={`${reviewed.length} of ${detections.length}`}>
