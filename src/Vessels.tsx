@@ -4,6 +4,26 @@ import { message, percent, utc } from './format';
 import { kind } from './kinds';
 import { Why } from './DetectionDetail';
 
+interface Group { top: VesselEvent; count: number; first: string; last: string }
+
+/** Findings of one kind for one ship (and, for a meeting, one other ship) as one: the strongest, and how many. */
+function grouped(events: VesselEvent[]): Group[] {
+  const groups = new Map<string, Group>();
+  for (const e of events) {
+    const key = `${e.mmsi}-${e.kind}-${e.otherMmsi ?? ''}`;
+    const g = groups.get(key);
+    if (!g) {
+      groups.set(key, { top: e, count: 1, first: e.startedAt, last: e.startedAt });
+      continue;
+    }
+    g.count++;
+    if (e.confidence > g.top.confidence) g.top = e;
+    if (Date.parse(e.startedAt) < Date.parse(g.first)) g.first = e.startedAt;
+    if (Date.parse(e.startedAt) > Date.parse(g.last)) g.last = e.startedAt;
+  }
+  return [...groups.values()].sort((a, b) => b.top.confidence - a.top.confidence);
+}
+
 /** Behaviour worth a second look in ships' AIS tracks, most certain first. */
 export function VesselsPanel({ onOpen }: { onOpen: (mmsi: number) => void }) {
   const [events, setEvents] = useState<VesselEvent[] | null>(null);
@@ -43,12 +63,15 @@ export function VesselsPanel({ onOpen }: { onOpen: (mmsi: number) => void }) {
       {events === null && !error && <p className="muted">Loading…</p>}
       {events?.length === 0 && <p className="muted">Nothing found. Load AIS for a day or more (New image tab) to see ships' behaviour.</p>}
       <ul className="list">
-        {events?.map((e) => (
+        {events && grouped(events).map(({ top: e, count, first, last }) => (
           <li key={e.id} className="card">
             <button className="open" onClick={() => onOpen(e.mmsi)}>
               <strong><span className="dot" style={{ background: kind(e.kind).color }} />{kind(e.kind).icon} {kind(e.kind).name} · {e.name ?? `MMSI ${e.mmsi}`}</strong>
               <span>{e.explanation.summary}</span>
-              <span className="muted">{percent(e.confidence)} · {utc(e.startedAt)}</span>
+              <span className="muted">
+                {percent(e.confidence)} · {utc(e.startedAt)}
+                {count > 1 && ` · the strongest of ${count}, ${utc(first)} to ${utc(last)}`}
+              </span>
             </button>
           </li>
         ))}

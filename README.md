@@ -17,7 +17,8 @@ npm run dev
 ```
 
 Open <http://localhost:5173> and sign in (see maritime-api's README for the first password). The dev server passes
-`/api` and `/ws` on to the API, so the browser only ever talks to one address.
+`/api` and `/ws` on to the API, so the browser only ever talks to one address. For an API elsewhere, such as the one
+in Docker: `API_URL=http://127.0.0.1:18080 npm run dev`.
 
 With Docker, maritime-api's `compose.yaml` builds this folder too: the [Dockerfile](Dockerfile) builds the app and
 [nginx.conf](nginx.conf) serves it and passes `/api` and `/ws` on.

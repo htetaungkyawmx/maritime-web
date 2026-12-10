@@ -146,7 +146,7 @@ export function Dashboard({ title, initialTab = 'alerts' }: { title: string; ini
                         {a.detectionId ? <Thumb id={a.detectionId} label={a.label} /> : <span className="thumb none" aria-hidden="true">{kind(a.label).icon}</span>}
                         <span className="text">
                           <strong>{kind(a.label).icon} {a.severity} · {a.kind === 'DARK_VESSEL' ? 'Vessel with no AIS' : kind(a.label).name}</strong>
-                          {a.kind === 'SUSPICIOUS' && <span>{a.message.split(' (')[0]}</span>}
+                          {a.kind === 'SUSPICIOUS' && <Suspicion message={a.message} />}
                           <span className="muted">{percent(a.confidence)} confidence · {utc(a.createdAt)}</span>
                         </span>
                       </button>
@@ -212,5 +212,20 @@ export function Dashboard({ title, initialTab = 'alerts' }: { title: string; ini
         </aside>
       </main>
     </div>
+  );
+}
+
+/** "Meeting: Met another ship … — COPENHAGEN, MMSI 220614000 (77% confidence)": the ship, then what it did. */
+const SUSPICION = /^[^:]+: (.*?)(?: — (.*))?, MMSI (\d+) \(\d+% confidence\)$/;
+
+function Suspicion({ message }: { message: string }) {
+  const m = message.match(SUSPICION);
+  if (!m) return <span>{message}</span>;
+  const [, what, name, mmsi] = m;
+  return (
+    <>
+      <span><b>{name ?? 'Unnamed ship'}</b> · MMSI {mmsi}</span>
+      <span>{what}</span>
+    </>
   );
 }

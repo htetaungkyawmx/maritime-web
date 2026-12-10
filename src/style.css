@@ -69,7 +69,7 @@ header select { width: auto; max-width: 340px; }
 .spacer { flex: 1; }
 .live { color: var(--medium); font-size: 13px; }
 .live.on { color: var(--good); }
-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 400px; }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 24vw, 480px); }
 .map-wrap { position: relative; min-height: 0; height: 100%; }
 .map { height: 100%; background: #10202c; }
 .pin { width: 100%; height: 100%; box-sizing: border-box; display: grid; place-items: center; border-radius: 50%;
@@ -337,8 +337,12 @@ th { color: var(--muted); font-weight: 500; }
 .c2 { flex: 1 0 auto; display: grid; gap: 14px; padding: 14px 20px 20px;
   grid-template-columns: 300px minmax(0, 1fr) minmax(0, 1fr) 360px;
   grid-template-rows: clamp(500px, calc(100vh - 150px), 760px) minmax(300px, auto); }
-.c2 .ship-panel { grid-row: 1 / span 2; overflow-y: auto; display: grid; gap: 14px; align-content: start; }
+/* the panel takes the height the other columns give it (contain: size) and only the list of ships scrolls */
+.c2 .ship-panel { grid-row: 1 / span 2; contain: size; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+.c2 .ship-panel > * { flex: none; }
 .c2 .ship-panel .panel-title { margin-bottom: 0; }
+.c2 .ship-panel .ship-scroll { flex: 1 1 0; min-height: 0; overflow: hidden auto; margin: 0 -8px; padding: 0 8px; }
+.ships-head { font-size: 14px; }
 .c2 .map-card { grid-column: 2 / span 2; }
 .c2 .analysis-panel { grid-column: 4; overflow-y: auto; display: grid; gap: 10px; align-content: start; }
 .c2 .activity-panel, .c2 .evidence-panel { max-height: 420px; overflow-y: auto; }
@@ -357,7 +361,7 @@ th { color: var(--muted); font-weight: 500; }
 .ship-card .text { display: grid; gap: 2px; font-size: 13px; min-width: 0; }
 .ship-card strong { font-size: 17px; }
 .ships { gap: 6px; }
-.ship-row { width: 100%; display: grid; gap: 1px; padding: 9px 10px; text-align: left; border-radius: 10px; background: transparent; border: 1px solid transparent; font-size: 12px; }
+.ship-row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 9px 10px; text-align: left; border-radius: 10px; background: transparent; border: 1px solid transparent; font-size: 12px; }
 .ship-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ship-top strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ship-row:hover { background: var(--raised); }
@@ -393,7 +397,12 @@ th { color: var(--muted); font-weight: 500; }
 .evidence .thumb { width: 64px; height: 64px; }
 .evidence .text { display: grid; gap: 2px; font-size: 13px; min-width: 0; }
 .evidence .text button { justify-self: start; }
-.briefing { line-height: 1.6; padding: 12px 14px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); }
+.briefing { display: grid; gap: 8px; line-height: 1.55; padding: 12px 14px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); }
+.briefing p { margin: 0; }
+.briefing ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 4px; list-style: disc; }
+.briefing li::marker { color: var(--accent); }
+.briefing li::first-letter { text-transform: uppercase; }
+.briefing-lead { font-weight: 600; }
 
 .activity-chart { margin: 0; display: grid; gap: 8px; align-content: start; overflow-y: auto; }
 .activity-chart figcaption { display: grid; gap: 6px; font-size: 13px; }
@@ -422,7 +431,7 @@ th { color: var(--muted); font-weight: 500; }
 
 @media (max-width: 1280px) {
   .c2 { grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: none; }
-  .c2 .ship-panel { grid-row: auto; max-height: 640px; }
+  .c2 .ship-panel { grid-row: auto; }
   .c2 .map-card { grid-column: 2; min-height: 560px; }
   .c2 .analysis-panel, .c2 .activity-panel, .c2 .evidence-panel, .c2 .summary-panel { grid-column: 1 / -1; }
   .c1 { grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: none; min-height: 0; }
@@ -439,6 +448,7 @@ th { color: var(--muted); font-weight: 500; }
   .who .muted { display: none; }
   .c1, .c2 { grid-template-columns: 1fr; padding: 12px; }
   .c2 .map-card { grid-column: 1; }
+  .c2 .ship-panel { height: min(620px, 85vh); }
   .search-panel { max-height: none; }
   .drift-body { grid-template-columns: 1fr; }
 }

@@ -9,8 +9,34 @@ import { MapView } from './MapView';
 
 const LEVEL: Record<RiskLevel, string> = { HIGH: 'High risk', MEDIUM: 'Medium risk', LOW: 'Low risk', NONE: 'Nothing found' };
 
-export function RiskBadge({ level, score }: { level: RiskLevel; score: number }) {
-  return <span className={`risk ${level.toLowerCase()}`}>{LEVEL[level]}{level !== 'NONE' && ` (${score.toFixed(2)})`}</span>;
+const SHORT: Record<RiskLevel, string> = { HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low', NONE: '' };
+
+/** The risk level and score; {@code short} for lists, where a ship with nothing found shows none. */
+export function RiskBadge({ level, score, short = false }: { level: RiskLevel; score: number; short?: boolean }) {
+  const full = `${LEVEL[level]}${level !== 'NONE' ? ` (${score.toFixed(2)})` : ''}`;
+  if (short && level === 'NONE') return null;
+  return <span className={`risk ${level.toLowerCase()}`} title={full}>{short ? `${SHORT[level]} ${score.toFixed(2)}` : full}</span>;
+}
+
+/** Sentence ends: after a lower-case letter, digit, bracket, per cent or "UTC", before a capital or digit. */
+const SENTENCE_END = /(?<=(?:[a-z0-9)%]|UTC)\.)\s+(?=[A-Z0-9])/;
+
+/** The written summary: a sentence a paragraph, and what is worth a second look as a list. */
+export function BriefingText({ text }: { text: string }) {
+  return (
+    <div className="briefing">
+      {text.split(SENTENCE_END).map((sentence, i) => {
+        const found = sentence.match(/^Worth a second look: (.*)\.$/);
+        if (!found) return <p key={i}>{sentence}</p>;
+        return (
+          <div key={i}>
+            <p className="briefing-lead">Worth a second look:</p>
+            <ul>{found[1].split('; ').map((f, j) => <li key={j}>{f}</li>)}</ul>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 /** Opens a ship: the address keeps it, so a reload or a shared link shows the same one. */
@@ -215,8 +241,8 @@ export function Challenge2({ mmsi: wanted }: { mmsi: number | null }) {
             </div>
           )}
 
-          <div className="stack">
-            <h3>Ships in the loaded AIS <span className="muted">({shown.length})</span></h3>
+          <h3 className="ships-head">Ships in the loaded AIS <span className="muted">({shown.length})</span></h3>
+          <div className="ship-scroll">
             {ships === null && !error && <p className="muted">Loading…</p>}
             {ships?.length === 0 && <p className="muted">No AIS loaded yet. Load AIS positions on the Dashboard (New image tab).</p>}
             <ul className="list ships">
@@ -225,7 +251,7 @@ export function Challenge2({ mmsi: wanted }: { mmsi: number | null }) {
                   <button className="ship-row" aria-current={s.mmsi === mmsi ? 'true' : undefined} onClick={() => openShip(s.mmsi)}>
                     <span className="ship-top">
                       <strong>{s.name ?? 'Unnamed ship'}</strong>
-                      <RiskBadge level={s.level} score={s.risk} />
+                      <RiskBadge level={s.level} score={s.risk} short />
                     </span>
                     <span className="muted">MMSI {s.mmsi}{s.kind && ` · ${s.kind}`}</span>
                     <span className="muted">{s.events} finding{s.events === 1 ? '' : 's'} · {s.reports.toLocaleString()} reports</span>
@@ -360,7 +386,7 @@ export function Challenge2({ mmsi: wanted }: { mmsi: number | null }) {
           <h2 className="panel-title">Intelligence summary</h2>
           {h && (
             <>
-              <p className="briefing">{h.summary}</p>
+              <BriefingText text={h.summary} />
               <div className="action-buttons">
                 <a className="button" href={`#vessel-report/${h.mmsi}`}>Export report</a>
                 {target ? (

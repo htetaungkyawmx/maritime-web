@@ -57,6 +57,18 @@ function around(points: [number, number][]): Bounds | null {
   return [[Math.min(...lats), Math.min(...lons)], [Math.max(...lats), Math.max(...lons)]];
 }
 
+/** Pictures further apart than this are of different places: the map then opens on the newest one's. */
+const REGION_DEG = 5;
+
+/** Where the newest picture's finds are, with any others near them: one region rather than the whole world. */
+function newestRegion(detections: Detection[]): Bounds | null {
+  if (detections.length === 0) return null;
+  const newest = detections.reduce((a, b) => (Date.parse(a.properties.capturedAt) >= Date.parse(b.properties.capturedAt) ? a : b));
+  const [lon0, lat0] = newest.geometry.coordinates;
+  return around(detections.map((d): [number, number] => [d.geometry.coordinates[1], d.geometry.coordinates[0]])
+    .filter(([lat, lon]) => Math.abs(lat - lat0) < REGION_DEG && Math.abs(lon - lon0) < REGION_DEG));
+}
+
 /** Roughly where a label sits on screen, in pixels from its marker: to the right, from GAP to GAP + LABEL_W. */
 const LABEL_GAP = 12;
 const LABEL_W = 170;
@@ -71,12 +83,18 @@ const LABEL_FIRST = ['life_raft', 'person', 'unknown_object'];
  * are left for the mouse to show. The open one goes first, then the kinds in LABEL_FIRST, then the more confident.
  * Worked out again after every zoom, whatever caused it.
  */
-function Room({ detections, selected, onChange }: { detections: Detection[]; selected?: string; onChange: (ids: Set<string>) => void }) {
+function Room({ detections, others, selected, onChange }: {
+  detections: Detection[];
+  /** Other named marks, such as AIS ships a picture does not show: labelled after the detections, where there is room */
+  others: { id: string; lat: number; lon: number }[];
+  selected?: string;
+  onChange: (ids: Set<string>) => void;
+}) {
   const map = useMap();
-  const latest = useRef({ detections, selected, onChange });
-  latest.current = { detections, selected, onChange };
+  const latest = useRef({ detections, others, selected, onChange });
+  latest.current = { detections, others, selected, onChange };
   const work = useCallback(() => {
-    const { detections, selected, onChange } = latest.current;
+    const { detections, others, selected, onChange } = latest.current;
     const rank = (d: Detection) => {
       const first = LABEL_FIRST.indexOf(d.properties.label);
       return [d.id === selected ? 0 : 1, first < 0 ? LABEL_FIRST.length : first, -d.properties.confidence];
@@ -89,13 +107,17 @@ function Room({ detections, selected, onChange }: { detections: Detection[]; sel
     const apart = (a: Box, b: Box) => a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0;
     const taken: Box[] = [];
     const ids = new Set<string>();
-    for (const d of order) {
-      const p = map.latLngToLayerPoint([d.geometry.coordinates[1], d.geometry.coordinates[0]]);
+    const marks = [
+      ...order.map((d) => ({ id: d.id, lat: d.geometry.coordinates[1], lon: d.geometry.coordinates[0] })),
+      ...others,
+    ];
+    for (const m of marks) {
+      const p = map.latLngToLayerPoint([m.lat, m.lon]);
       const icon = { x0: p.x - ICON, y0: p.y - ICON, x1: p.x + ICON, y1: p.y + ICON };
       const label = { x0: p.x + LABEL_GAP, y0: p.y - LABEL_H / 2, x1: p.x + LABEL_GAP + LABEL_W, y1: p.y + LABEL_H / 2 };
       if (taken.every((t) => apart(t, label) && apart(t, icon))) {
         taken.push(icon, label);
-        ids.add(d.id);
+        ids.add(m.id);
       }
     }
     onChange(ids);
@@ -108,7 +130,7 @@ function Room({ detections, selected, onChange }: { detections: Detection[]; sel
       map.off('zoomend', work);
     };
   }, [map, work]);
-  const key = detections.map((d) => d.id).join() + selected;
+  const key = detections.map((d) => d.id).join() + others.map((o) => o.id).join() + selected;
   useEffect(work, [key, work]);
   return null;
 }
@@ -267,7 +289,7 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
   const track = history?.track.map((p): [number, number] => [p.lat, p.lon]) ?? [];
   // The picture alone fills the map; otherwise the place asked for, the ship's track, the drift, or what was found.
   const pictureFocus = view === 'picture' ? box : null;
-  const focus = pictureFocus ?? (focusOn && around([focusOn])) ?? around(track) ?? around([...route, ...cloud]) ?? here ?? box ?? around(detections.map((d) => [d.geometry.coordinates[1], d.geometry.coordinates[0]]));
+  const focus = pictureFocus ?? (focusOn && around([focusOn])) ?? around(track) ?? around([...route, ...cloud]) ?? here ?? box ?? newestRegion(detections);
 
   const [layers, setLayers] = useLayers(compact);
   const [roomy, setRoomy] = useState<Set<string>>(new Set());
@@ -277,7 +299,9 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
   const dark = new Set(checks.flatMap((c) => c.vessels.filter((v) => v.verdict === 'DARK').map((v) => v.detectionId)));
   const onAis = new Map(checks.flatMap((c) => c.vessels.filter((v) => v.ship).map((v) => [v.detectionId, v.ship!] as const)));
   const covered = checks.some((c) => c.covered);
-  const ships = checks.flatMap((c) => c.ships);
+  // one ship can be in several pictures, at a different place in each
+  const ships = checks.flatMap((c) => c.ships.map((s) => ({ ...s, imageId: c.imageId, labelId: `ais-${c.imageId}-${s.mmsi}` })));
+  const unseen = layers.ais ? ships.filter((s) => s.seen === 'NOT_SEEN').map((s) => ({ id: s.labelId, lat: s.lat, lon: s.lon })) : [];
   const where = new Map(detections.map((d) => [d.id, [d.geometry.coordinates[1], d.geometry.coordinates[0]] as [number, number]]));
 
   return (
@@ -297,7 +321,7 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
       {onView && <ViewReport onView={onView} />}
       {/* A ship that stayed put would otherwise fill the map with plain sea: show what is around it */}
       <Focus bounds={focus} left={layers.collapsed ? 40 : 270} bottom={drift ? 110 : 40} maxZoom={!pictureFocus && track.length > 0 ? 10 : 15} />
-      <Room detections={onMap} selected={selected?.id} onChange={(next) => setRoomy((now) => (now.size === next.size && [...next].every((id) => now.has(id)) ? now : next))} />
+      <Room detections={onMap} others={unseen} selected={selected?.id} onChange={(next) => setRoomy((now) => (now.size === next.size && [...next].every((id) => now.has(id)) ? now : next))} />
       {image && box && (layers.picture || view === 'picture') && (
         <Picture key={image.id} image={image} bounds={box} opacity={view === 'picture' ? 1 : layers.opacity} />
       )}
@@ -340,14 +364,15 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
 
       {layers.ais && ships.map((s) => {
         const seenAt = s.detectionId ? where.get(s.detectionId) : undefined;
+        const named = layers.labels && s.seen === 'NOT_SEEN' && roomy.has(s.labelId);
         return (
-          <Fragment key={`${s.mmsi}-${s.detectionId}`}>
+          <Fragment key={`${s.imageId}-${s.mmsi}`}>
             {seenAt && (
               <Polyline positions={[[s.lat, s.lon], seenAt]} pathOptions={{ color: '#e6edf5', weight: 1.5, dashArray: '2 4', opacity: 0.8 }} interactive={false} />
             )}
-            <Marker key={`${s.mmsi}-${layers.labels}`} position={[s.lat, s.lon]} icon={aisIcon(s)} zIndexOffset={-100}>
-              {/* An AIS ship the picture does not show is worth a look: it keeps its name on the map. */}
-              <Tooltip permanent={layers.labels && s.seen === 'NOT_SEEN'} direction="right" offset={[10, 0]} className="tag">
+            <Marker key={`${s.mmsi}-${named}`} position={[s.lat, s.lon]} icon={aisIcon(s)} zIndexOffset={-100}>
+              {/* An AIS ship the picture does not show is worth a look: it keeps its name on the map, where there is room. */}
+              <Tooltip permanent={named} direction="right" offset={[10, 0]} className="tag">
                 AIS · {s.name ?? `MMSI ${s.mmsi}`}{s.sogKn !== null && ` · ${s.sogKn.toFixed(1)} kn`}
                 {s.seen && ` · ${SEEN_NOTE[s.seen]}`}
               </Tooltip>

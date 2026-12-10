@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type VesselHistory } from './api';
+import { BriefingText } from './Challenge2';
 import { CloseUpFigure } from './CloseUp';
 import { message, percent, position, utc } from './format';
 import { kind } from './kinds';
@@ -33,7 +34,7 @@ export function VesselReport({ mmsi }: { mmsi: number }) {
       </p>
 
       <h2>Summary</h2>
-      <p>{h.summary}</p>
+      <BriefingText text={h.summary} />
 
       <h2>Risk score: {h.risk.score.toFixed(2)} ({LEVEL[h.risk.level].toLowerCase()})</h2>
       <p className="muted">
