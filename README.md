@@ -22,7 +22,20 @@ Open <http://localhost:5173> and sign in (see maritime-api's README for the firs
 With Docker, maritime-api's `compose.yaml` builds this folder too: the [Dockerfile](Dockerfile) builds the app and
 [nginx.conf](nginx.conf) serves it and passes `/api` and `/ws` on.
 
-## Tabs
+## Pages
+
+The sidebar opens each page; the address (`#/challenge-1` and so on) keeps it across a reload or a shared link.
+
+| Page | What it shows |
+|---|---|
+| Dashboard | The map with alerts, detections, ships, new pictures and metrics in tabs beside it (below) |
+| Challenge 1 – Maritime Safety | Search and rescue in one view: find a satellite picture (a preset area or the map's view, 20 km at most), the results with people first, drift by hour with a chart of the search area growing, and what to do next with the search plan as KML or GeoJSON |
+| Vessel History | The dashboard opened on Ships |
+| Settings | Change your password; admins add and remove users |
+
+A shared report of one picture opens at `#report/<image id>`.
+
+### Dashboard tabs
 
 | Tab | What it shows |
 |---|---|
@@ -31,7 +44,6 @@ With Docker, maritime-api's `compose.yaml` builds this folder too: the [Dockerfi
 | Ships | Behaviour worth a second look in AIS, and each ship's past with the pictures that show it or not |
 | New image | Satellite pictures from Planetary Computer (radar, optical, thermal) or uploaded |
 | Metrics | Confirmed and rejected results by sensor, and time per picture |
-| Account / Users | Change your password; admins add and remove users |
 
 ## Check
 

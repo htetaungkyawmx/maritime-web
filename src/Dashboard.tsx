@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { AisPanel } from './Ais';
-import { api, type Alert, type Detection, type Me, type VesselHistory } from './api';
+import { api, type Alert, type Detection, type VesselHistory } from './api';
 import { Thumb } from './CloseUp';
 import { DetectionDetail } from './DetectionDetail';
 import { message, percent, pretty, utc } from './format';
@@ -13,12 +13,11 @@ import { UploadPanel } from './UploadPanel';
 import { SentinelPanel } from './SentinelPanel';
 import { useAlertStream } from './useAlertStream';
 import { VesselDetail, VesselsPanel } from './Vessels';
-import { AccountPanel } from './Account';
 import { useImagery, useSelection } from './useImagery';
 
-export type Tab = 'alerts' | 'detections' | 'ships' | 'upload' | 'metrics' | 'account';
+export type Tab = 'alerts' | 'detections' | 'ships' | 'upload' | 'metrics';
 
-export function Dashboard({ user, title, initialTab = 'alerts' }: { user: Me; title: string; initialTab?: Tab }) {
+export function Dashboard({ title, initialTab = 'alerts' }: { title: string; initialTab?: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [minConfidence, setMinConfidence] = useState(0);
   const [alerts, setAlerts] = useState<Alert[]>([]);
@@ -88,7 +87,6 @@ export function Dashboard({ user, title, initialTab = 'alerts' }: { user: Me; ti
     ['ships', 'Ships'],
     ['upload', 'New image'],
     ['metrics', 'Metrics'],
-    ['account', user.role === 'ADMIN' ? 'Users' : 'Account'],
   ];
 
   return (
@@ -209,7 +207,6 @@ export function Dashboard({ user, title, initialTab = 'alerts' }: { user: Me; ti
               )}
               {tab === 'ships' && <VesselsPanel onOpen={openShip} />}
               {tab === 'metrics' && <MetricsPanel />}
-              {tab === 'account' && <AccountPanel me={user} />}
             </>
           )}
         </aside>

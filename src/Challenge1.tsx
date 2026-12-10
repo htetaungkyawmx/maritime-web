@@ -142,7 +142,7 @@ function advise(d: Detection, check: VesselCheck | undefined, drift: Drift | nul
   }
 
   if (drift) {
-    const at = hour > 0 ? hour : drift.hours;
+    const at = planHourOf(drift, hour);
     const [from, to] = [drift.path[0], drift.path[at]];
     const zone = drift.spread?.hours[at];
     items.push({
@@ -159,19 +159,41 @@ function advise(d: Detection, check: VesselCheck | undefined, drift: Drift | nul
   return { icon: k.icon, title: `Report the ${k.name.toLowerCase()}`, items };
 }
 
-function ActionPanel({ detection, check, drift, hour }: { detection: Detection | null; check?: VesselCheck; drift: Drift | null; hour: number }) {
-  const [plan, setPlan] = useState<SearchPlan | null>(null);
-  const planHour = drift ? (hour > 0 ? hour : drift.hours) : 0;
+/** The hour a search plan is for: the one shown, or the end of the prediction while it shows where the object was seen. */
+const planHourOf = (drift: Drift | null, hour: number) => (drift ? (hour > 0 ? Math.min(hour, drift.hours) : drift.hours) : 0);
+
+/** The search plan for the shown hour; asked for again once the hour stops changing, not at every step of playback. */
+function useSearchPlan(detectionId: string | undefined, drift: Drift | null, hour: number) {
+  const [plan, setPlan] = useState<{ key: string; plan: SearchPlan | null } | null>(null);
+  const planHour = planHourOf(drift, hour);
+  // While the hour changes the last plan for this prediction stays, so the download does not blink during playback.
+  const key = detectionId && drift ? `${detectionId}/${drift.id}` : '';
   useEffect(() => {
-    setPlan(null);
-    if (!detection || !drift) return;
+    if (!detectionId || !drift) return;
     let live = true;
-    api.searchPlan(detection.id, drift.id, planHour).then((p) => live && setPlan(p), () => live && setPlan(null));
+    const wait = setTimeout(() => {
+      api.searchPlan(detectionId, drift.id, planHour).then(
+        (p) => live && setPlan({ key, plan: p }),
+        () => live && setPlan({ key, plan: null }),
+      );
+    }, 300);
     return () => {
       live = false;
+      clearTimeout(wait);
     };
-  }, [detection, drift, planHour]);
+  }, [detectionId, drift, planHour, key]);
+  // A plan for another object or prediction is not this one's.
+  return plan?.key === key ? plan.plan : null;
+}
 
+function ActionPanel({ detection, check, drift, hour, plan }: {
+  detection: Detection | null;
+  check?: VesselCheck;
+  drift: Drift | null;
+  hour: number;
+  plan: SearchPlan | null;
+}) {
+  const planHour = planHourOf(drift, hour);
   if (!detection) {
     return (
       <section className="panel action-panel">
@@ -214,6 +236,7 @@ export function Challenge1() {
   const [view, setView] = useState<'map' | 'picture'>('map');
   const [mapView, setMapView] = useState<number[] | null>(null);
   const [only, setOnly] = useState('');
+  const plan = useSearchPlan(selected?.id, drift, hour);
 
   const image = images.find((i) => i.id === imageId);
   const vessels = new Map(checks.flatMap((c) => c.vessels.map((v) => [v.detectionId, v] as const)));
@@ -241,7 +264,11 @@ export function Challenge1() {
       note: selected ? (drift ? `${kind(selected.properties.label).name}, ${drift.hours} h ahead` : 'Not yet predicted for this result') : 'Pick a result',
       done: !!drift,
     },
-    { name: 'Search plan', note: drift ? `Ready; download it on the right` : 'Follows from the drift', done: !!drift },
+    {
+      name: 'Search plan',
+      note: plan ? `${plan.pattern.split(':')[0]}; download it on the right` : drift ? 'Being worked out' : 'Follows from the drift',
+      done: !!plan,
+    },
   ];
 
   return (
@@ -288,7 +315,7 @@ export function Challenge1() {
             </button>
           </div>
           <MapView image={image} detections={shown} checks={checks} selected={selected} drift={drift} hour={hour} onHour={setHour} onSelect={select}
-            view={image ? view : 'map'} onView={setMapView} />
+            view={image ? view : 'map'} onView={setMapView} compact />
         </section>
 
         <section className="panel results-panel">
@@ -344,8 +371,8 @@ export function Challenge1() {
           )}
         </section>
 
-        <DriftPanel detection={selected} drift={drift} hour={hour} onHour={setHour} onDrift={showDrift} />
-        <ActionPanel detection={selected} check={selected ? vessels.get(selected.id) : undefined} drift={drift} hour={hour} />
+        <DriftPanel key={selected?.id} detection={selected} drift={drift} hour={hour} onHour={setHour} onDrift={showDrift} />
+        <ActionPanel detection={selected} check={selected ? vessels.get(selected.id) : undefined} drift={drift} hour={hour} plan={plan} />
       </div>
     </div>
   );

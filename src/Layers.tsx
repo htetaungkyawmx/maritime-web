@@ -20,15 +20,18 @@ export interface Layers {
 const DEFAULT: Layers = { picture: true, opacity: 0.85, labels: true, hidden: [], route: true, cloud: true, zones: true, ais: true, collapsed: false };
 const KEY = 'maritime.layers';
 
-export function useLayers() {
+/** The layer choices, kept between visits; compact maps keep their own, starting with the panel closed. */
+export function useLayers(compact = false) {
+  const key = compact ? `${KEY}.compact` : KEY;
+  const start = compact ? { ...DEFAULT, collapsed: true } : DEFAULT;
   const [layers, setLayers] = useState<Layers>(() => {
     try {
-      return { ...DEFAULT, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+      return { ...start, ...JSON.parse(localStorage.getItem(key) ?? '{}') };
     } catch {
-      return DEFAULT;
+      return start;
     }
   });
-  useEffect(() => localStorage.setItem(KEY, JSON.stringify(layers)), [layers]);
+  useEffect(() => localStorage.setItem(key, JSON.stringify(layers)), [key, layers]);
   const change = (patch: Partial<Layers>) => setLayers((old) => ({ ...old, ...patch }));
   return [layers, change] as const;
 }

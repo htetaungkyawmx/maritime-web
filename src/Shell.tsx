@@ -85,8 +85,8 @@ export function Shell({ user, hash, onLogout }: { user: Me; hash: string; onLogo
         </div>
       </nav>
       <div className="page-area">
-        {page === 'dashboard' && <Dashboard key="dashboard" user={user} title="Dashboard" />}
-        {page === 'vessels' && <Dashboard key="vessels" user={user} title="Vessel History" initialTab="ships" />}
+        {page === 'dashboard' && <Dashboard key="dashboard" title="Dashboard" />}
+        {page === 'vessels' && <Dashboard key="vessels" title="Vessel History" initialTab="ships" />}
         {page === 'challenge-1' && <Challenge1 />}
         {page === 'settings' && (
           <div className="page">

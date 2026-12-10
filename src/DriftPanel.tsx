@@ -151,14 +151,14 @@ export function DriftPanel({ detection, drift, hour, onHour, onDrift }: Props) {
           ) : (
             <p className="muted">{powered ? 'Drift is for things without power; a vessel can steer. ' : ''}No prediction yet.</p>
           )}
-          <form className="predict-row" onSubmit={predict}>
+          <form key={drift?.id ?? 'none'} className="predict-row" onSubmit={predict}>
             <label>Hours ahead<input name="hours" type="number" min="1" max="72" defaultValue={drift?.hours ?? 24} required /></label>
             <button className={drift ? undefined : 'primary'} disabled={busy}>{busy ? 'Working…' : drift ? 'Predict again' : 'Predict drift'}</button>
           </form>
           <p className="hint">Hourly wind and current from Open-Meteo.com (CC BY 4.0) along the route; 500 runs with the leeway for a {k.name.toLowerCase()}.</p>
           {error && <p className="error" role="alert">{error}</p>}
         </div>
-        {drift?.spread && <AreaChart spread={drift.spread} hour={Math.min(hour, drift.hours)} onHour={onHour} />}
+        {drift?.spread && drift.spread.hours.length > 1 && <AreaChart spread={drift.spread} hour={Math.min(hour, drift.hours)} onHour={onHour} />}
       </div>
     </section>
   );

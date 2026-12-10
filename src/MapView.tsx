@@ -230,6 +230,8 @@ interface Props {
   view?: 'map' | 'picture';
   /** the area shown, as minLon, minLat, maxLon, maxLat, after each move */
   onView?: (bbox: [number, number, number, number]) => void;
+  /** a smaller map, beside other panels: the layer panel starts closed */
+  compact?: boolean;
 }
 
 /** Tells the page which area the map shows. */
@@ -253,7 +255,7 @@ function ViewReport({ onView }: { onView: (bbox: [number, number, number, number
 
 const TRACK_COLOR = '#7fd4ff';
 
-export function MapView({ image, detections, checks, selected, drift, hour, onHour, onSelect, history, view = 'map', onView }: Props) {
+export function MapView({ image, detections, checks, selected, drift, hour, onHour, onSelect, history, view = 'map', onView, compact = false }: Props) {
   const box: Bounds | null = image ? [[image.bbox[1], image.bbox[0]], [image.bbox[3], image.bbox[2]]] : null;
   const route = drift?.path.map((s): [number, number] => [s.lat, s.lon]) ?? [];
   const step = drift?.path[hour];
@@ -263,7 +265,7 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
   const track = history?.track.map((p): [number, number] => [p.lat, p.lon]) ?? [];
   const focus = around(track) ?? around([...route, ...cloud]) ?? here ?? box ?? around(detections.map((d) => [d.geometry.coordinates[1], d.geometry.coordinates[0]]));
 
-  const [layers, setLayers] = useLayers();
+  const [layers, setLayers] = useLayers(compact);
   const [roomy, setRoomy] = useState<Set<string>>(new Set());
   const counts = [...detections.reduce((m, d) => m.set(d.properties.label, (m.get(d.properties.label) ?? 0) + 1), new Map<string, number>())];
   // The open one stays on the map even when its kind is switched off.
