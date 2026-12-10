@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AisPanel } from './Ais';
-import { api, type AisCheck, type Alert, type Detection, type Drift, type SatImage, type VesselHistory } from './api';
+import { api, type AisCheck, type Alert, type Detection, type Drift, type Me, type SatImage, type VesselHistory } from './api';
 import { Thumb } from './CloseUp';
 import { DetectionDetail } from './DetectionDetail';
 import { message, percent, pretty, utc } from './format';
@@ -13,10 +13,11 @@ import { UploadPanel } from './UploadPanel';
 import { SentinelPanel } from './SentinelPanel';
 import { useAlertStream } from './useAlertStream';
 import { VesselDetail, VesselsPanel } from './Vessels';
+import { AccountPanel } from './Account';
 
-type Tab = 'alerts' | 'detections' | 'ships' | 'upload' | 'metrics';
+type Tab = 'alerts' | 'detections' | 'ships' | 'upload' | 'metrics' | 'account';
 
-export function Dashboard({ user, onLogout }: { user: string; onLogout: () => void }) {
+export function Dashboard({ user, onLogout }: { user: Me; onLogout: () => void }) {
   const [tab, setTab] = useState<Tab>('alerts');
   const [images, setImages] = useState<SatImage[]>([]);
   const [imageId, setImageId] = useState(''); // empty = all images
@@ -134,6 +135,7 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
     ['ships', 'Ships'],
     ['upload', 'New image'],
     ['metrics', 'Metrics'],
+    ['account', user.role === 'ADMIN' ? 'Users' : 'Account'],
   ];
 
   return (
@@ -148,7 +150,7 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
         <a href={`/api/v1/detections/export.kml${imageId ? `?imageId=${imageId}` : ''}`} download title="Results as KML, for Google Earth and SAR planning tools">KML</a>
         <span className="spacer" />
         <span className={connected ? 'live on' : 'live'}>{connected ? 'Live' : 'Reconnecting…'}</span>
-        <span className="muted">{user}</span>
+        <span className="muted">{user.username}</span>
         <button className="link" onClick={logout}>Sign out</button>
       </header>
 
@@ -256,6 +258,7 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
               )}
               {tab === 'ships' && <VesselsPanel onOpen={openShip} />}
               {tab === 'metrics' && <MetricsPanel />}
+              {tab === 'account' && <AccountPanel me={user} />}
             </>
           )}
         </aside>

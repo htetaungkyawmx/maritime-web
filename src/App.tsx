@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { api, ApiError, SESSION_EXPIRED } from './api';
+import { api, ApiError, SESSION_EXPIRED, type Me } from './api';
 import { Dashboard } from './Dashboard';
 import { Login } from './Login';
 import { ReportPage } from './ReportPage';
 
-type Session = { state: 'loading' } | { state: 'out' } | { state: 'unreachable' } | { state: 'in'; user: string };
+type Session = { state: 'loading' } | { state: 'out' } | { state: 'unreachable' } | { state: 'in'; user: Me };
 
 export default function App() {
   const [session, setSession] = useState<Session>({ state: 'loading' });
@@ -12,7 +12,7 @@ export default function App() {
 
   useEffect(() => {
     api.me().then(
-      (me) => setSession({ state: 'in', user: me.username }),
+      (me) => setSession({ state: 'in', user: me }),
       (e) => setSession({ state: e instanceof ApiError && e.status === 401 ? 'out' : 'unreachable' }),
     );
     const expired = () => setSession({ state: 'out' });

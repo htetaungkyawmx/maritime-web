@@ -326,7 +326,27 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
-const me = () => request<{ username: string }>('GET', '/auth/me');
+export type Role = 'ADMIN' | 'OPERATOR';
+
+export interface Me {
+  username: string;
+  role: Role;
+}
+
+export interface UserAccount {
+  username: string;
+  role: Role;
+  createdAt: string;
+}
+
+/** A new or reset password, shown this once. */
+export interface NewPassword {
+  username: string;
+  role: Role;
+  password: string;
+}
+
+const me = () => request<Me>('GET', '/auth/me');
 
 export const api = {
   me,
@@ -336,6 +356,12 @@ export const api = {
     return me(); // logging in replaces the CSRF token; this fetches the new one
   },
   logout: () => request<void>('POST', '/auth/logout'),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<void>('POST', '/auth/password', { currentPassword, newPassword }),
+  users: () => request<UserAccount[]>('GET', '/users'),
+  addUser: (username: string, role: Role) => request<NewPassword>('POST', '/users', { username, role }),
+  resetPassword: (username: string) => request<NewPassword>('POST', `/users/${encodeURIComponent(username)}/password`),
+  removeUser: (username: string) => request<void>('DELETE', `/users/${encodeURIComponent(username)}`),
 
   images: () => request<SatImage[]>('GET', '/images'),
   upload: (form: FormData) => request<SatImage>('POST', '/images', form),

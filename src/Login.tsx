@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { api, ApiError } from './api';
+import { api, ApiError, type Me } from './api';
 import { message } from './format';
 
-export function Login({ onLogin }: { onLogin: (user: string) => void }) {
+export function Login({ onLogin }: { onLogin: (user: Me) => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -12,7 +12,7 @@ export function Login({ onLogin }: { onLogin: (user: string) => void }) {
     setBusy(true);
     setError('');
     try {
-      onLogin((await api.login(String(form.get('username')), String(form.get('password')))).username);
+      onLogin(await api.login(String(form.get('username')), String(form.get('password'))));
     } catch (err) {
       setError(err instanceof ApiError && err.status === 401 ? 'Wrong username or password' : message(err));
       setBusy(false);
