@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { AisPanel } from './Ais';
-import { api, type AisCheck, type Alert, type Detection, type Drift, type Me, type SatImage, type VesselHistory } from './api';
+import { api, type Alert, type Detection, type Me, type VesselHistory } from './api';
 import { Thumb } from './CloseUp';
 import { DetectionDetail } from './DetectionDetail';
 import { message, percent, pretty, utc } from './format';
@@ -14,47 +14,21 @@ import { SentinelPanel } from './SentinelPanel';
 import { useAlertStream } from './useAlertStream';
 import { VesselDetail, VesselsPanel } from './Vessels';
 import { AccountPanel } from './Account';
+import { useImagery, useSelection } from './useImagery';
 
-type Tab = 'alerts' | 'detections' | 'ships' | 'upload' | 'metrics' | 'account';
+export type Tab = 'alerts' | 'detections' | 'ships' | 'upload' | 'metrics' | 'account';
 
-export function Dashboard({ user, onLogout }: { user: Me; onLogout: () => void }) {
-  const [tab, setTab] = useState<Tab>('alerts');
-  const [images, setImages] = useState<SatImage[]>([]);
-  const [imageId, setImageId] = useState(''); // empty = all images
-  const [detections, setDetections] = useState<Detection[]>([]);
-  /** each shown picture checked against AIS */
-  const [checks, setChecks] = useState<AisCheck[]>([]);
+export function Dashboard({ user, title, initialTab = 'alerts' }: { user: Me; title: string; initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [minConfidence, setMinConfidence] = useState(0);
   const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [selected, setSelected] = useState<Detection | null>(null);
-  const [drift, setDrift] = useState<Drift | null>(null);
-  const [hour, setHour] = useState(0);
   const [history, setHistory] = useState<VesselHistory | null>(null);
   const [error, setError] = useState('');
 
   const fail = useCallback((e: unknown) => setError(message(e)), []);
-
-  // Answers can arrive out of order when the user switches quickly: only the newest may be shown.
-  const latestLoad = useRef(0);
-  const load = useCallback(async () => {
-    const mine = ++latestLoad.current;
-    try {
-      const [newImages, newDetections] = await Promise.all([api.images(), api.detections(imageId)]);
-      if (mine !== latestLoad.current) return;
-      setImages(newImages);
-      setDetections(newDetections);
-      const shown = imageId ? [imageId] : [...new Set(newDetections.map((d) => d.properties.imageId))];
-      const newChecks = await Promise.all(shown.map((id) => api.aisCheck(id).catch(() => null)));
-      if (mine !== latestLoad.current) return;
-      setChecks(newChecks.filter((c): c is AisCheck => c !== null));
-    } catch (e) {
-      fail(e);
-    }
-  }, [imageId, fail]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const { images, imageId, setImageId, detections, checks, load } = useImagery(fail);
+  const selection = useSelection(fail);
+  const { selected, setSelected, drift, showDrift, hour, setHour } = selection;
 
   const connected = useAlertStream(
     (alert) => {
@@ -73,21 +47,9 @@ export function Dashboard({ user, onLogout }: { user: Me; onLogout: () => void }
     }
   }
 
-  const selectedId = useRef('');
   function select(d: Detection | null) {
     if (d) setHistory(null);
-    selectedId.current = d?.id ?? '';
-    setSelected(d);
-    setDrift(null);
-    if (d)
-      api.driftHistory(d.id).then((history) => {
-        if (selectedId.current === d.id && history[0]) showDrift(history[0]);
-      }, fail);
-  }
-
-  function showDrift(d: Drift) {
-    setDrift(d);
-    setHour(d.hours);
+    selection.select(d);
   }
 
   function changeImage(id: string) {
@@ -118,15 +80,6 @@ export function Dashboard({ user, onLogout }: { user: Me; onLogout: () => void }
     }
   }
 
-  async function logout() {
-    try {
-      await api.logout();
-      onLogout();
-    } catch (e) {
-      fail(e);
-    }
-  }
-
   const visible = detections.filter((d) => d.properties.confidence >= minConfidence);
   const vessels = new Map(checks.flatMap((c) => c.vessels.map((v) => [v.detectionId, v] as const)));
   const tabs: [Tab, string][] = [
@@ -141,7 +94,7 @@ export function Dashboard({ user, onLogout }: { user: Me; onLogout: () => void }
   return (
     <div className="app">
       <header>
-        <strong>AIOceanEye</strong>
+        <h1 className="page-title">{title}</h1>
         <select aria-label="Image" value={imageId} onChange={(e) => changeImage(e.target.value)}>
           <option value="">All images</option>
           {images.map((i) => <option key={i.id} value={i.id}>{i.sensor} · {utc(i.capturedAt)} · {i.filename}</option>)}
@@ -150,8 +103,6 @@ export function Dashboard({ user, onLogout }: { user: Me; onLogout: () => void }
         <a href={`/api/v1/detections/export.kml${imageId ? `?imageId=${imageId}` : ''}`} download title="Results as KML, for Google Earth and SAR planning tools">KML</a>
         <span className="spacer" />
         <span className={connected ? 'live on' : 'live'}>{connected ? 'Live' : 'Reconnecting…'}</span>
-        <span className="muted">{user.username}</span>
-        <button className="link" onClick={logout}>Sign out</button>
       </header>
 
       <Summary detections={visible} alerts={alerts} images={imageId ? images.filter((i) => i.id === imageId) : images} checks={checks} />

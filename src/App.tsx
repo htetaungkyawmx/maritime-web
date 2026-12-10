@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, SESSION_EXPIRED, type Me } from './api';
-import { Dashboard } from './Dashboard';
 import { Login } from './Login';
 import { ReportPage } from './ReportPage';
+import { Shell } from './Shell';
 
 type Session = { state: 'loading' } | { state: 'out' } | { state: 'unreachable' } | { state: 'in'; user: Me };
 
@@ -37,5 +37,5 @@ export default function App() {
 
   const report = hash.match(/^#report\/([0-9a-f-]{36})$/);
   if (report) return <ReportPage imageId={report[1]} />;
-  return <Dashboard user={session.user} onLogout={() => setSession({ state: 'out' })} />;
+  return <Shell user={session.user} hash={hash} onLogout={() => setSession({ state: 'out' })} />;
 }

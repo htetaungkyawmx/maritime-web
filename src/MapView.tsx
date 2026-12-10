@@ -226,11 +226,34 @@ interface Props {
   onSelect: (d: Detection) => void;
   /** a ship's past, drawn as its track with what it did */
   history?: VesselHistory | null;
+  /** picture: the satellite picture alone, without the street map under it */
+  view?: 'map' | 'picture';
+  /** the area shown, as minLon, minLat, maxLon, maxLat, after each move */
+  onView?: (bbox: [number, number, number, number]) => void;
+}
+
+/** Tells the page which area the map shows. */
+function ViewReport({ onView }: { onView: (bbox: [number, number, number, number]) => void }) {
+  const map = useMap();
+  const latest = useRef(onView);
+  latest.current = onView;
+  useEffect(() => {
+    const report = () => {
+      const b = map.getBounds();
+      latest.current([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+    };
+    report();
+    map.on('moveend', report);
+    return () => {
+      map.off('moveend', report);
+    };
+  }, [map]);
+  return null;
 }
 
 const TRACK_COLOR = '#7fd4ff';
 
-export function MapView({ image, detections, checks, selected, drift, hour, onHour, onSelect, history }: Props) {
+export function MapView({ image, detections, checks, selected, drift, hour, onHour, onSelect, history, view = 'map', onView }: Props) {
   const box: Bounds | null = image ? [[image.bbox[1], image.bbox[0]], [image.bbox[3], image.bbox[2]]] : null;
   const route = drift?.path.map((s): [number, number] => [s.lat, s.lon]) ?? [];
   const step = drift?.path[hour];
@@ -258,15 +281,20 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
       {/* The OpenStreetMap credit must stay visible (its licence requires it); only Leaflet's own prefix goes. */}
       <AttributionControl position="bottomright" prefix={false} />
       <ScaleControl position="bottomright" imperial={false} />
-      <TileLayer
-        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        className="tiles"
-      />
+      {view === 'map' && (
+        <TileLayer
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          className="tiles"
+        />
+      )}
+      {onView && <ViewReport onView={onView} />}
       {/* A ship that stayed put would otherwise fill the map with plain sea: show what is around it */}
       <Focus bounds={focus} left={layers.collapsed ? 40 : 270} bottom={drift ? 110 : 40} maxZoom={track.length > 0 ? 12 : 15} />
       <Room detections={onMap} selected={selected?.id} onChange={(next) => setRoomy((now) => (now.size === next.size && [...next].every((id) => now.has(id)) ? now : next))} />
-      {image && box && layers.picture && <Picture key={image.id} image={image} bounds={box} opacity={layers.opacity} />}
+      {image && box && (layers.picture || view === 'picture') && (
+        <Picture key={image.id} image={image} bounds={box} opacity={view === 'picture' ? 1 : layers.opacity} />
+      )}
       {box && <Rectangle bounds={box} pathOptions={{ color: '#8ea3bd', weight: 1, fill: false, dashArray: '4 4' }} interactive={false} />}
 
       {onMap.map((d) => {
@@ -363,7 +391,7 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
         </>
       )}
     </MapContainer>
-    <LayerPanel layers={layers} onChange={setLayers} counts={counts} hasPicture={!!image} hasSpread={step ? !!zone : null}
+    <LayerPanel layers={layers} onChange={setLayers} counts={counts} hasPicture={!!image && view === 'map'} hasSpread={step ? !!zone : null}
       aisShips={covered ? ships.length : null} dark={detections.filter((d) => dark.has(d.id)).length} />
     {drift && <Playback key={drift.id} drift={drift} hour={hour} onHour={onHour} />}
     </div>

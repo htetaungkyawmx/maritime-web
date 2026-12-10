@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Satellite, type Scene } from './api';
-import { message, utc } from './format';
+import { distanceKm, message, utc } from './format';
 
 /** Areas at most 20 km across, the largest the server cuts out. Skagen has free AIS from the Danish authority. */
 const AREAS: Record<string, { name: string; bbox: number[] }> = {
@@ -11,6 +11,13 @@ const AREAS: Record<string, { name: string; bbox: number[] }> = {
 };
 
 const SIDES = ['West (longitude)', 'South (latitude)', 'East (longitude)', 'North (latitude)'];
+const MAX_KM = 20;
+
+/** Width and height of an area, in km. */
+function sizeKm([w, s, e, n]: number[]) {
+  const mid = (s + n) / 2;
+  return [distanceKm({ lat: mid, lon: w }, { lat: mid, lon: e }), distanceKm({ lat: s, lon: w }, { lat: n, lon: w })];
+}
 
 const KINDS: Record<Satellite, { name: string; hint: string; days: number }> = {
   'sentinel-1': {
@@ -30,8 +37,11 @@ const KINDS: Record<Satellite, { name: string; hint: string; days: number }> = {
   },
 };
 
-/** Finds real satellite pictures of an area (radar, optical or thermal) and brings one in to analyse. */
-export function SentinelPanel({ onDone }: { onDone: (imageId: string) => void }) {
+/**
+ * Finds real satellite pictures of an area (radar, optical or thermal) and brings one in to analyse. With view, the
+ * area can also be what the map shows.
+ */
+export function SentinelPanel({ onDone, view, heading = true }: { onDone: (imageId: string) => void; view?: number[] | null; heading?: boolean }) {
   const [satellite, setSatellite] = useState<Satellite>('sentinel-1');
   const [area, setArea] = useState('singapore');
   const [custom, setCustom] = useState(['', '', '', '']);
@@ -41,7 +51,9 @@ export function SentinelPanel({ onDone }: { onDone: (imageId: string) => void })
   const [working, setWorking] = useState<{ id: string; step: string } | null>(null);
   const [error, setError] = useState('');
 
-  const bbox = area === 'custom' ? custom.map(Number) : AREAS[area].bbox;
+  const bbox = area === 'custom' ? custom.map(Number) : area === 'view' ? (view ?? []).map((v) => Math.round(v * 1e4) / 1e4) : AREAS[area].bbox;
+  const [wide, high] = bbox.length === 4 ? sizeKm(bbox) : [0, 0];
+  const tooBig = area === 'view' && (wide > MAX_KM || high > MAX_KM);
 
   async function search(e: FormEvent) {
     e.preventDefault();
@@ -74,7 +86,7 @@ export function SentinelPanel({ onDone }: { onDone: (imageId: string) => void })
 
   return (
     <form className="stack sentinel" onSubmit={search}>
-      <h3>Real satellite pictures</h3>
+      {heading && <h3>Real satellite pictures</h3>}
       <label>
         Picture type
         <select value={satellite} onChange={(e) => {
@@ -90,9 +102,17 @@ export function SentinelPanel({ onDone }: { onDone: (imageId: string) => void })
       <label>
         Area
         <select value={area} onChange={(e) => { setArea(e.target.value); setScenes(null); }}>
+          {view && <option value="view">The map's view</option>}
           {Object.entries(AREAS).map(([key, a]) => <option key={key} value={key}>{a.name}</option>)}
         </select>
       </label>
+      {area === 'view' && (
+        <p className="hint" role="status">
+          {tooBig
+            ? `The map shows ${Math.round(wide)} × ${Math.round(high)} km. Zoom in until it shows ${MAX_KM} km or less across.`
+            : `${wide.toFixed(1)} × ${high.toFixed(1)} km, as the map shows it now.`}
+        </p>
+      )}
       {area === 'custom' && (
         <div className="grid2">
           {SIDES.map((side, i) => (
@@ -115,7 +135,7 @@ export function SentinelPanel({ onDone }: { onDone: (imageId: string) => void })
           {satellite !== 'sentinel-1' && <option value={180}>180 days</option>}
         </select>
       </label>
-      <button disabled={searching || !!working}>{searching ? 'Searching…' : 'Find pictures'}</button>
+      <button className="primary" disabled={searching || !!working || tooBig}>{searching ? 'Searching…' : 'Find pictures'}</button>
       {error && <p className="error" role="alert">{error}</p>}
       {scenes && scenes.length === 0 && <p className="hint" role="status">No pictures of this area in that time. Try a longer time.</p>}
       {scenes && scenes.length > 0 && (
