@@ -30,10 +30,11 @@ The sidebar opens each page; the address (`#/challenge-1` and so on) keeps it ac
 |---|---|
 | Dashboard | The map with alerts, detections, ships, new pictures and metrics in tabs beside it (below) |
 | Challenge 1 – Maritime Safety | Search and rescue in one view: find a satellite picture (a preset area or the map's view, 20 km at most), the results with people first, drift by hour with a chart of the search area growing, and what to do next with the search plan as KML or GeoJSON |
+| Challenge 2 – Intelligence | One ship at a time (`#/challenge-2/<mmsi>`): ships ranked by risk with search by MMSI or name, its track, the satellite picture that saw it or not, speed over time with each kind of finding on its own row, the findings with their reasons and a button to raise an alert, the activity timeline, the evidence, and a written summary to export as a printable report |
 | Vessel History | The dashboard opened on Ships |
 | Settings | Change your password; admins add and remove users |
 
-A shared report of one picture opens at `#report/<image id>`.
+A shared report of one picture opens at `#report/<image id>`; a ship's report at `#vessel-report/<mmsi>`.
 
 ### Dashboard tabs
 

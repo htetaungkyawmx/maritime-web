@@ -2,10 +2,11 @@ import { useState, type ReactNode } from 'react';
 import { AccountPanel } from './Account';
 import { api, type Me } from './api';
 import { Challenge1 } from './Challenge1';
+import { Challenge2 } from './Challenge2';
 import { Dashboard } from './Dashboard';
 import { message } from './format';
 
-type Page = 'dashboard' | 'challenge-1' | 'vessels' | 'settings';
+type Page = 'dashboard' | 'challenge-1' | 'challenge-2' | 'vessels' | 'settings';
 
 const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 const Icons: Record<Page, ReactNode> = {
@@ -14,6 +15,9 @@ const Icons: Record<Page, ReactNode> = {
   ),
   'challenge-1': (
     <svg viewBox="0 0 20 20" aria-hidden="true" {...stroke}><circle cx="10" cy="10" r="7" /><circle cx="10" cy="10" r="3" /><path d="M5 5l2.9 2.9M15 5l-2.9 2.9M5 15l2.9-2.9M15 15l-2.9-2.9" /></svg>
+  ),
+  'challenge-2': (
+    <svg viewBox="0 0 20 20" aria-hidden="true" {...stroke}><path d="M10 2.5l6.5 2.5v4.6c0 4-2.8 6.9-6.5 7.9-3.7-1-6.5-3.9-6.5-7.9V5z" /><circle cx="10" cy="9.5" r="2.4" /><path d="M11.8 11.3l2 2" /></svg>
   ),
   vessels: (
     <svg viewBox="0 0 20 20" aria-hidden="true" {...stroke}><path d="M3 12h14l-2.2 4H5.2z" /><path d="M6 12V8h8v4M10 8V4" /></svg>
@@ -26,12 +30,13 @@ const Icons: Record<Page, ReactNode> = {
 const PAGES: { id: Page; name: string }[] = [
   { id: 'dashboard', name: 'Dashboard' },
   { id: 'challenge-1', name: 'Challenge 1 – Maritime Safety' },
+  { id: 'challenge-2', name: 'Challenge 2 – Intelligence' },
   { id: 'vessels', name: 'Vessel History' },
 ];
 
 /** The page named in the address, so a reload or a shared link opens the same one. */
 export const pageOf = (hash: string): Page => {
-  const id = hash.replace(/^#\/?/, '');
+  const id = hash.replace(/^#\/?/, '').split('/')[0];
   return [...PAGES.map((p) => p.id), 'settings'].includes(id) ? (id as Page) : 'dashboard';
 };
 
@@ -88,6 +93,7 @@ export function Shell({ user, hash, onLogout }: { user: Me; hash: string; onLogo
         {page === 'dashboard' && <Dashboard key="dashboard" title="Dashboard" />}
         {page === 'vessels' && <Dashboard key="vessels" title="Vessel History" initialTab="ships" />}
         {page === 'challenge-1' && <Challenge1 />}
+        {page === 'challenge-2' && <Challenge2 mmsi={Number(hash.split('/')[2]) || null} />}
         {page === 'settings' && (
           <div className="page">
             <header className="page-head">

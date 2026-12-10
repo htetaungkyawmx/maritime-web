@@ -232,6 +232,8 @@ interface Props {
   onView?: (bbox: [number, number, number, number]) => void;
   /** a smaller map, beside other panels: the layer panel starts closed */
   compact?: boolean;
+  /** a place to show instead of the whole track, as lat, lon */
+  focusOn?: [number, number] | null;
 }
 
 /** Tells the page which area the map shows. */
@@ -255,7 +257,7 @@ function ViewReport({ onView }: { onView: (bbox: [number, number, number, number
 
 const TRACK_COLOR = '#7fd4ff';
 
-export function MapView({ image, detections, checks, selected, drift, hour, onHour, onSelect, history, view = 'map', onView, compact = false }: Props) {
+export function MapView({ image, detections, checks, selected, drift, hour, onHour, onSelect, history, view = 'map', onView, compact = false, focusOn = null }: Props) {
   const box: Bounds | null = image ? [[image.bbox[1], image.bbox[0]], [image.bbox[3], image.bbox[2]]] : null;
   const route = drift?.path.map((s): [number, number] => [s.lat, s.lon]) ?? [];
   const step = drift?.path[hour];
@@ -263,7 +265,9 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
   const cloud = drift?.spread?.hours.flatMap((h) => h.zone90.flat().map(([lon, lat]): [number, number] => [lat, lon])) ?? [];
   const here = selected && around([[selected.geometry.coordinates[1], selected.geometry.coordinates[0]]]);
   const track = history?.track.map((p): [number, number] => [p.lat, p.lon]) ?? [];
-  const focus = around(track) ?? around([...route, ...cloud]) ?? here ?? box ?? around(detections.map((d) => [d.geometry.coordinates[1], d.geometry.coordinates[0]]));
+  // The picture alone fills the map; otherwise the place asked for, the ship's track, the drift, or what was found.
+  const pictureFocus = view === 'picture' ? box : null;
+  const focus = pictureFocus ?? (focusOn && around([focusOn])) ?? around(track) ?? around([...route, ...cloud]) ?? here ?? box ?? around(detections.map((d) => [d.geometry.coordinates[1], d.geometry.coordinates[0]]));
 
   const [layers, setLayers] = useLayers(compact);
   const [roomy, setRoomy] = useState<Set<string>>(new Set());
@@ -292,7 +296,7 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
       )}
       {onView && <ViewReport onView={onView} />}
       {/* A ship that stayed put would otherwise fill the map with plain sea: show what is around it */}
-      <Focus bounds={focus} left={layers.collapsed ? 40 : 270} bottom={drift ? 110 : 40} maxZoom={track.length > 0 ? 12 : 15} />
+      <Focus bounds={focus} left={layers.collapsed ? 40 : 270} bottom={drift ? 110 : 40} maxZoom={!pictureFocus && track.length > 0 ? 10 : 15} />
       <Room detections={onMap} selected={selected?.id} onChange={(next) => setRoomy((now) => (now.size === next.size && [...next].every((id) => now.has(id)) ? now : next))} />
       {image && box && (layers.picture || view === 'picture') && (
         <Picture key={image.id} image={image} bounds={box} opacity={view === 'picture' ? 1 : layers.opacity} />

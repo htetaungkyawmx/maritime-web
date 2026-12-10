@@ -3,6 +3,7 @@ import { api, ApiError, SESSION_EXPIRED, type Me } from './api';
 import { Login } from './Login';
 import { ReportPage } from './ReportPage';
 import { Shell } from './Shell';
+import { VesselReport } from './VesselReport';
 
 type Session = { state: 'loading' } | { state: 'out' } | { state: 'unreachable' } | { state: 'in'; user: Me };
 
@@ -37,5 +38,7 @@ export default function App() {
 
   const report = hash.match(/^#report\/([0-9a-f-]{36})$/);
   if (report) return <ReportPage imageId={report[1]} />;
+  const vesselReport = hash.match(/^#vessel-report\/(\d{1,9})$/);
+  if (vesselReport) return <VesselReport mmsi={Number(vesselReport[1])} />;
   return <Shell user={session.user} hash={hash} onLogout={() => setSession({ state: 'out' })} />;
 }

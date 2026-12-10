@@ -247,6 +247,34 @@ export interface VesselHistory {
   events: VesselEvent[];
   sightings: VesselSighting[];
   timeline: { at: string; what: string; text: string }[];
+  /** how strongly its behaviour calls for a closer look, and why */
+  risk: Risk;
+  /** a written account of all of it, made only from what was found */
+  summary: string;
+  /** the findings an alert has been raised for */
+  alerted: string[];
+}
+
+export type RiskLevel = 'HIGH' | 'MEDIUM' | 'LOW' | 'NONE';
+
+/** Each kind of finding adds weight × confidence (the strongest of each kind only); kinds combine as independent signs. */
+export interface Risk {
+  score: number;
+  level: RiskLevel;
+  parts: { kind: EventKind; eventId: string; weight: number; confidence: number; score: number; why: string }[];
+}
+
+/** A ship in the loaded AIS, most worth a look first. */
+export interface VesselSummary {
+  mmsi: number;
+  name: string | null;
+  kind: string | null;
+  reports: number;
+  first: string;
+  last: string;
+  events: number;
+  risk: number;
+  level: RiskLevel;
 }
 
 export interface VesselAnalysis {
@@ -401,6 +429,9 @@ export const api = {
     request<SearchPlan>('GET', `/detections/${detectionId}/drift/${driftId}/search-area?hour=${hour}`),
   vesselEvents: () => request<VesselEvent[]>('GET', '/vessels/events'),
   vesselHistory: (mmsi: number) => request<VesselHistory>('GET', `/vessels/${mmsi}`),
+  vessels: () => request<VesselSummary[]>('GET', '/vessels'),
+  /** an analyst's alert for a finding, however sure it is; nothing happens if one exists */
+  raiseAlert: (eventId: string) => request<void>('POST', `/vessels/events/${eventId}/alert`, {}),
   analyseVessels: () => request<VesselAnalysis>('POST', '/vessels/analyses', {}),
   acknowledge: (id: string) => request<Alert>('POST', `/alerts/${id}/ack`),
   report: (imageId: string) => request<Report>('GET', `/reports/${imageId}`),
