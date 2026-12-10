@@ -96,6 +96,10 @@ aside { overflow-y: auto; padding: 16px; background: var(--panel); border-left: 
 .card.HIGH { border-color: var(--high); }
 .card.MEDIUM { border-color: var(--medium); }
 .card > button:not(.open) { background: var(--panel); font-size: 13px; padding: 6px 10px; }
+/* The Acknowledge button drops below the alert when beside it the alert's words would be squeezed into a strip. */
+.card.alert { flex-wrap: wrap; }
+.card.alert > .open { flex: 1 1 280px; min-width: 0; }
+.card.alert > button:not(.open) { margin-left: auto; }
 .open { flex: 1; min-width: 0; display: grid; background: none; border: 0; padding: 0; text-align: left; overflow-wrap: anywhere; }
 .badge { display: inline-block; border: 1px solid var(--line); border-radius: 99px; padding: 1px 10px; font-size: 12px; white-space: nowrap; }
 .badge.UNVERIFIED, .badge.mock, .badge.ashore { color: var(--medium); border-color: currentColor; }

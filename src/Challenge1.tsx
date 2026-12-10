@@ -4,7 +4,7 @@ import { api, type Detection, type Drift, type SearchPlan, type Status, type Ves
 import { CloseUpFigure, Thumb } from './CloseUp';
 import { Why } from './DetectionDetail';
 import { bearing, compassPoint, DriftPanel } from './DriftPanel';
-import { area, distanceKm, isMock, message, percent, position, pretty, utc } from './format';
+import { area, distanceKm, isMock, message, percent, position, pretty, utc, pictureName, sensorWord } from './format';
 import { kind } from './kinds';
 import { MapView } from './MapView';
 import { SearchForm } from './SearchForm';
@@ -255,7 +255,7 @@ export function Challenge1() {
   const steps: Step[] = [
     {
       name: 'Satellite picture',
-      note: image ? `${image.sensor} · ${utc(image.capturedAt)}` : images.length ? `${pictures(images.length)}; choose one at the top or find a new one` : 'Find one below',
+      note: image ? `${sensorWord(image.sensor)} · ${utc(image.capturedAt)}` : images.length ? `${pictures(images.length)}; choose one at the top or find a new one` : 'Find one below',
       done: !!image,
     },
     { name: 'AI detection', note: `${detections.length} found${image ? ' in this picture' : ` in ${pictures(images.length)}`}`, done: detections.length > 0 },
@@ -283,7 +283,7 @@ export function Challenge1() {
           Picture
           <select value={imageId} onChange={(e) => changeImage(e.target.value)}>
             <option value="">All pictures ({images.length})</option>
-            {images.map((i) => <option key={i.id} value={i.id}>{i.sensor} · {utc(i.capturedAt)} · {i.filename}</option>)}
+            {images.map((i) => <option key={i.id} value={i.id}>{pictureName(i)}</option>)}
           </select>
         </label>
         {imageId && <a href={`#report/${imageId}`}>Report</a>}

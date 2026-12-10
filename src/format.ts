@@ -14,3 +14,21 @@ export function distanceKm(a: { lat: number; lon: number }, b: { lat: number; lo
 }
 export const isMock = (model: string) => model.startsWith('mock');
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const SENSOR_WORD: Record<string, string> = { SAR: 'Radar', EO: 'Optical', THERMAL: 'Thermal' };
+/** SAR, EO, THERMAL as a reader says them. */
+export const sensorWord = (sensor: string) => SENSOR_WORD[sensor] ?? sensor;
+
+/**
+ * A picture as a person names it: what kind, which satellite, when and where, e.g.
+ * "Radar · Sentinel-1D · 2026-12-06 16:53 UTC · 57.72° N, 10.70° E". An uploaded file without a known satellite keeps
+ * its file name, which is all there is to tell it by.
+ */
+export function pictureName(i: { sensor: string; provider: string | null; capturedAt: string; filename: string; bbox: number[] }) {
+  const satellite = i.provider?.split(' (')[0];
+  const [minLon, minLat, maxLon, maxLat] = i.bbox;
+  const lat = (minLat + maxLat) / 2;
+  const lon = (minLon + maxLon) / 2;
+  const where = `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(2)}° ${lon < 0 ? 'W' : 'E'}`;
+  return [sensorWord(i.sensor), satellite ?? i.filename, utc(i.capturedAt), where].join(' · ');
+}

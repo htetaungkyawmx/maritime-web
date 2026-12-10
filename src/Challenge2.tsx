@@ -3,7 +3,7 @@ import { ActivityChart } from './ActivityChart';
 import { api, type Detection, type RiskLevel, type SatImage, type VesselEvent, type VesselHistory, type VesselSummary } from './api';
 import { Thumb } from './CloseUp';
 import { Why } from './DetectionDetail';
-import { message, percent, position, utc } from './format';
+import { message, percent, position, utc, sensorWord } from './format';
 import { kind } from './kinds';
 import { MapView } from './MapView';
 
@@ -355,7 +355,7 @@ export function Challenge2({ mmsi: wanted }: { mmsi: number | null }) {
                   {s.detectionId ? <Thumb id={s.detectionId} label="vessel" /> : <span className="thumb none" aria-hidden="true">🛰️</span>}
                   <span className="text">
                     <strong>{s.status === 'SEEN' ? 'Satellite saw it' : 'Satellite saw no ship'}</strong>
-                    <span>{s.satellite} · {s.sensor} · {utc(s.capturedAt)}</span>
+                    <span>{s.satellite} · {sensorWord(s.sensor)} · {utc(s.capturedAt)}</span>
                     <span className="muted">{s.note}</span>
                     <button className="link" onClick={() => { setPictureId(s.imageId); setTab('satellite'); }}>View the picture</button>
                   </span>

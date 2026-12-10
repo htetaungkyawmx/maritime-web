@@ -306,8 +306,9 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
 
   return (
     <div className="map-wrap">
-    {/* No + and − buttons: the mouse wheel, a trackpad pinch or a double click zoom. */}
-    <MapContainer center={[1.25, 103.85]} zoom={9} className="map" zoomControl={false} attributionControl={false}>
+    {/* No + and − buttons: the mouse wheel, a trackpad pinch or a double click zoom. Quarter steps, so that a picture
+        or track fills the map rather than half of it at the next whole zoom down. */}
+    <MapContainer center={[1.25, 103.85]} zoom={9} zoomSnap={0.25} zoomDelta={0.5} className="map" zoomControl={false} attributionControl={false}>
       {/* The OpenStreetMap credit must stay visible (its licence requires it); only Leaflet's own prefix goes. */}
       <AttributionControl position="bottomright" prefix={false} />
       <ScaleControl position="bottomright" imperial={false} />

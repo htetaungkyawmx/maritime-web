@@ -3,7 +3,7 @@ import { AisPanel } from './Ais';
 import { api, type Alert, type Detection, type VesselHistory } from './api';
 import { Thumb } from './CloseUp';
 import { DetectionDetail } from './DetectionDetail';
-import { message, percent, pretty, utc } from './format';
+import { message, percent, pretty, utc, pictureName } from './format';
 import { kind } from './kinds';
 import { MapView } from './MapView';
 import { MetricsPanel } from './MetricsPanel';
@@ -95,7 +95,7 @@ export function Dashboard({ title, initialTab = 'alerts' }: { title: string; ini
         <h1 className="page-title">{title}</h1>
         <select aria-label="Image" value={imageId} onChange={(e) => changeImage(e.target.value)}>
           <option value="">All images</option>
-          {images.map((i) => <option key={i.id} value={i.id}>{i.sensor} · {utc(i.capturedAt)} · {i.filename}</option>)}
+          {images.map((i) => <option key={i.id} value={i.id}>{pictureName(i)}</option>)}
         </select>
         {imageId && <a href={`#report/${imageId}`}>Report</a>}
         <a href={`/api/v1/detections/export.kml${imageId ? `?imageId=${imageId}` : ''}`} download title="Results as KML, for Google Earth and SAR planning tools">KML</a>
@@ -141,7 +141,7 @@ export function Dashboard({ title, initialTab = 'alerts' }: { title: string; ini
                 <ul className="list">
                   {alerts.length === 0 && <li className="muted">No open alerts.</li>}
                   {alerts.map((a) => (
-                    <li key={a.id} className={`card ${a.severity}`}>
+                    <li key={a.id} className={`card alert ${a.severity}`}>
                       <button className="open with-thumb" onClick={() => openAlert(a)}>
                         {a.detectionId ? <Thumb id={a.detectionId} label={a.label} /> : <span className="thumb none" aria-hidden="true">{kind(a.label).icon}</span>}
                         <span className="text">
