@@ -1,6 +1,6 @@
 import L from 'leaflet';
-import { Fragment, useEffect, useState } from 'react';
-import { AttributionControl, Circle, CircleMarker, ImageOverlay, MapContainer, Marker, Polygon, Polyline, Rectangle, ScaleControl, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { AttributionControl, Circle, CircleMarker, ImageOverlay, MapContainer, Marker, Polygon, Polyline, Rectangle, ScaleControl, TileLayer, Tooltip, useMap } from 'react-leaflet';
 import type { AisCheck, AisShip, Detection, Drift, SatImage, VesselHistory } from './api';
 import { area, distanceKm, percent } from './format';
 import { kind, type Kind } from './kinds';
@@ -57,22 +57,26 @@ function around(points: [number, number][]): Bounds | null {
   return [[Math.min(...lats), Math.min(...lons)], [Math.max(...lats), Math.max(...lons)]];
 }
 
-/** Roughly the size of a label on screen, in pixels, to the right of its marker. */
+/** Roughly where a label sits on screen, in pixels from its marker: to the right, from GAP to GAP + LABEL_W. */
+const LABEL_GAP = 12;
 const LABEL_W = 170;
 const LABEL_H = 22;
+/** Half the size of a marker's icon, in pixels. */
+const ICON = 15;
 /** People who may need rescue first, then what is not yet known, then the rest. */
 const LABEL_FIRST = ['life_raft', 'person', 'unknown_object'];
 
 /**
- * Which markers have room for a label at this zoom: labels that would cover each other are left for the mouse to
- * show. The open one goes first, then the kinds in LABEL_FIRST, then the more confident.
+ * Which markers have room for a label at this zoom: labels that would cover each other, or another labelled marker,
+ * are left for the mouse to show. The open one goes first, then the kinds in LABEL_FIRST, then the more confident.
+ * Worked out again after every zoom, whatever caused it.
  */
 function Room({ detections, selected, onChange }: { detections: Detection[]; selected?: string; onChange: (ids: Set<string>) => void }) {
   const map = useMap();
-  const [zoom, setZoom] = useState(map.getZoom());
-  useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
-  const key = detections.map((d) => d.id).join() + selected + zoom;
-  useEffect(() => {
+  const latest = useRef({ detections, selected, onChange });
+  latest.current = { detections, selected, onChange };
+  const work = useCallback(() => {
+    const { detections, selected, onChange } = latest.current;
     const rank = (d: Detection) => {
       const first = LABEL_FIRST.indexOf(d.properties.label);
       return [d.id === selected ? 0 : 1, first < 0 ? LABEL_FIRST.length : first, -d.properties.confidence];
@@ -81,19 +85,31 @@ function Room({ detections, selected, onChange }: { detections: Detection[]; sel
       const [x, y] = [rank(a), rank(b)];
       return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
     });
-    const taken: { x: number; y: number }[] = [];
+    type Box = { x0: number; y0: number; x1: number; y1: number };
+    const apart = (a: Box, b: Box) => a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0;
+    const taken: Box[] = [];
     const ids = new Set<string>();
     for (const d of order) {
       const p = map.latLngToLayerPoint([d.geometry.coordinates[1], d.geometry.coordinates[0]]);
-      // marker plus label to its right; a marker under a label hides it as much as another label
-      if (taken.every((q) => Math.abs(p.x - q.x) > LABEL_W || Math.abs(p.y - q.y) > LABEL_H)) {
-        taken.push(p);
+      const icon = { x0: p.x - ICON, y0: p.y - ICON, x1: p.x + ICON, y1: p.y + ICON };
+      const label = { x0: p.x + LABEL_GAP, y0: p.y - LABEL_H / 2, x1: p.x + LABEL_GAP + LABEL_W, y1: p.y + LABEL_H / 2 };
+      if (taken.every((t) => apart(t, label) && apart(t, icon))) {
+        taken.push(icon, label);
         ids.add(d.id);
       }
     }
     onChange(ids);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, map]);
+  }, [map]);
+  // Registered once: useMapEvents swaps its handler on every render, and Focus's fitBounds (not animated) fires
+  // zoomend in that gap, which left the labels worked out for the old zoom.
+  useEffect(() => {
+    map.on('zoomend', work);
+    return () => {
+      map.off('zoomend', work);
+    };
+  }, [map, work]);
+  const key = detections.map((d) => d.id).join() + selected;
+  useEffect(work, [key, work]);
   return null;
 }
 
@@ -249,7 +265,7 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
       />
       {/* A ship that stayed put would otherwise fill the map with plain sea: show what is around it */}
       <Focus bounds={focus} left={layers.collapsed ? 40 : 270} bottom={drift ? 110 : 40} maxZoom={track.length > 0 ? 12 : 15} />
-      <Room detections={onMap} selected={selected?.id} onChange={setRoomy} />
+      <Room detections={onMap} selected={selected?.id} onChange={(next) => setRoomy((now) => (now.size === next.size && [...next].every((id) => now.has(id)) ? now : next))} />
       {image && box && layers.picture && <Picture key={image.id} image={image} bounds={box} opacity={layers.opacity} />}
       {box && <Rectangle bounds={box} pathOptions={{ color: '#8ea3bd', weight: 1, fill: false, dashArray: '4 4' }} interactive={false} />}
 
