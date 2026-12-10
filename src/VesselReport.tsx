@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type VesselHistory } from './api';
 import { BriefingText } from './Challenge2';
 import { CloseUpFigure } from './CloseUp';
-import { message, percent, position, utc } from './format';
+import { message, percent, position, utc, sensorWord } from './format';
 import { kind } from './kinds';
 
 const LEVEL = { HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low', NONE: 'None' } as const;
@@ -71,7 +71,7 @@ export function VesselReport({ mmsi }: { mmsi: number }) {
       {h.sightings.length === 0 && <p>No satellite picture loaded was taken while the ship was in view.</p>}
       {h.sightings.map((s) => (
         <section key={s.imageId} className="report-item">
-          <h3>{s.status === 'SEEN' ? 'Saw the ship' : 'Saw no ship'} · {s.satellite} · {s.sensor} · {utc(s.capturedAt)}</h3>
+          <h3>{s.status === 'SEEN' ? 'Saw the ship' : 'Saw no ship'} · {s.satellite} · {sensorWord(s.sensor)} · {utc(s.capturedAt)}</h3>
           <p>{s.note}</p>
           {s.detectionId && <CloseUpFigure id={s.detectionId} label="vessel" size={320} caption={false} />}
         </section>

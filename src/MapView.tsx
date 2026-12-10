@@ -393,6 +393,12 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
               <Tooltip permanent={layers.labels} direction="right" offset={[10, 0]} className="tag">{kind(e.kind).icon} {kind(e.kind).name} · {percent(e.confidence)}</Tooltip>
             </CircleMarker>
           ))}
+          {(history.portCalls ?? []).map((c, i) => (
+            <CircleMarker key={`port-${i}`} center={[c.lat, c.lon]} radius={7}
+              pathOptions={{ color: kind('PORT_CALL').color, weight: 2, fillColor: kind('PORT_CALL').color, fillOpacity: 0.35 }}>
+              <Tooltip permanent={layers.labels} direction="right" offset={[9, 0]} className="tag">⚓ {c.port}</Tooltip>
+            </CircleMarker>
+          ))}
           {history.sightings.map((s) => (
             <CircleMarker key={s.imageId} center={[s.aisLat, s.aisLon]} radius={6}
               pathOptions={{ color: s.status === 'SEEN' ? '#5be37d' : '#ff4d6d', weight: 2, dashArray: s.status === 'SEEN' ? undefined : '3 3', fillOpacity: 0 }}>

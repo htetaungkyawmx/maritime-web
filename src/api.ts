@@ -236,6 +236,20 @@ export interface VesselSighting {
 }
 
 /** One ship's past: its AIS track, what it did that is worth a look, and the satellite pictures that show it. */
+export interface PortCall {
+  port: string;
+  /** where the name comes from: a GeoNames harbour, a UN/LOCODE port or, failing both, the nearest town */
+  source: 'HARBOUR' | 'PORT' | 'TOWN';
+  lat: number;
+  lon: number;
+  arrived: string;
+  left: string;
+  /** already there at its first report here, so it arrived earlier */
+  fromStart: boolean;
+  /** still there at its last report here */
+  toEnd: boolean;
+}
+
 export interface VesselHistory {
   mmsi: number;
   name: string | null;
@@ -245,6 +259,8 @@ export interface VesselHistory {
   last: string;
   track: { lon: number; lat: number; at: string; sogKn: number | null }[];
   events: VesselEvent[];
+  /** stopped at the coast next to a known harbour, port or town; a part of what it did, not a finding */
+  portCalls: PortCall[];
   sightings: VesselSighting[];
   timeline: { at: string; what: string; text: string }[];
   /** how strongly its behaviour calls for a closer look, and why */
@@ -397,6 +413,9 @@ export const api = {
   loadAis: (form: FormData) => request<AisImport>('POST', '/ais', form),
   aisImports: () => request<AisImport[]>('GET', '/ais'),
   danishAis: (imageId: string) => request<AisImport[]>('POST', `/images/${imageId}/ais/danish`),
+  /** A whole UTC day of real Danish AIS in one area (each side 100 km at most); downloads about 600 MB. */
+  danishDay: (body: { day: string; minLon: number; minLat: number; maxLon: number; maxLat: number }) =>
+    request<AisImport>('POST', '/ais/danish', body),
   scenes: (bbox: number[], days: number, satellite: Satellite = 'sentinel-1') =>
     request<Scene[]>('GET', `/sentinel/scenes?bbox=${bbox.join(',')}&days=${days}&satellite=${satellite}`),
   importScene: (sceneId: string, bbox: number[], satellite: Satellite = 'sentinel-1') =>

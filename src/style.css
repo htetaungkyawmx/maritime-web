@@ -456,3 +456,12 @@ th { color: var(--muted); font-weight: 500; }
   .search-panel { max-height: none; }
   .drift-body { grid-template-columns: 1fr; }
 }
+
+/* Load a day of real AIS: a button in the page head that opens a small form under it. */
+.day-load { position: relative; }
+.day-load > summary { list-style: none; cursor: pointer; font: inherit; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.day-load > summary::-webkit-details-marker { display: none; }
+.day-load > summary:hover { border-color: var(--muted); }
+.day-load[open] > summary { border-color: var(--primary); }
+.day-load-form { position: absolute; right: 0; top: calc(100% + 6px); z-index: 1200; width: min(360px, 90vw); padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 30px rgb(0 0 0 / 45%); }
+.day-load-form label { display: grid; gap: 4px; font-size: 13px; }

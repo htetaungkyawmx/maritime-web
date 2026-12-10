@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { AisCheck, Alert, Detection, SatImage } from './api';
-import { area, utc } from './format';
+import { area, utc, sensorWord } from './format';
 import { kind } from './kinds';
 
 /** Kinds that may have people on or in them, so someone must go and look. */
@@ -126,7 +126,7 @@ export function Summary({ detections, alerts, images, checks }: Props) {
       </Tile>
 
       <Tile label="Latest picture" value={latest ? ago(latest.capturedAt, now) : '–'}>
-        {latest ? `${latest.sensor} · ${utc(latest.capturedAt)}` : 'No pictures yet'}
+        {latest ? `${sensorWord(latest.sensor)} · ${utc(latest.capturedAt)}` : 'No pictures yet'}
       </Tile>
     </section>
   );

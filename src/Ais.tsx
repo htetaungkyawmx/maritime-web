@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type AisImport, type SatImage, type VesselCheck } from './api';
 import { message, utc } from './format';
 
@@ -140,3 +140,85 @@ export function AisPanel({ image, onDone }: { image?: SatImage; onDone: () => vo
     </form>
   );
 }
+
+/** Areas of busy Danish waters, each small enough to load a whole day of (100 km a side at most). */
+const DANISH_AREAS = [
+  { name: 'Skagen anchorage, where ships refuel at sea', box: [10.3, 57.45, 11.0, 57.95] },
+  { name: 'Great Belt, the main route into the Baltic', box: [10.7, 55.0, 11.3, 55.6] },
+  { name: 'Øresund, between Copenhagen and Malmö', box: [12.4, 55.5, 12.9, 56.1] },
+] as const;
+
+/** The Danish Maritime Authority publishes each day's file a day or two later. */
+function lastPublished() {
+  const d = new Date(Date.now() - 2 * 86_400_000);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Loads a whole day of real AIS in one area of Danish waters: enough for stops, meetings and gaps, which take hours
+ * to show. Ships' behaviour is checked as soon as it is in.
+ */
+export function DanishDayLoader({ onLoaded }: { onLoaded: (loaded: AisImport) => void }) {
+  const [day, setDay] = useState(lastPublished);
+  const [area, setArea] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const box = useRef<HTMLDetailsElement>(null);
+
+  // Closes on a click elsewhere or Escape, as a menu does; not while loading, so the progress stays in view.
+  useEffect(() => {
+    const close = (e: Event) => {
+      const d = box.current;
+      if (!d?.open || busy) return;
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !d.contains(e.target as Node)) d.open = false;
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [busy]);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const [minLon, minLat, maxLon, maxLat] = DANISH_AREAS[area].box;
+    setBusy(true);
+    setError('');
+    try {
+      onLoaded(await api.danishDay({ day, minLon, minLat, maxLon, maxLat }));
+      if (box.current) box.current.open = false;
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <details className="day-load" ref={box}>
+      <summary className="button">Load a day of real AIS</summary>
+      <form className="stack day-load-form" onSubmit={submit}>
+        <p className="hint">
+          Every AIS report in one area of Danish waters for one day, from the Danish Maritime Authority (free). The day's
+          file is about 600 MB, so this takes a few minutes; only ships in the area are kept, one report a minute.
+        </p>
+        <label>
+          Day (UTC)
+          <input type="date" value={day} max={lastPublished()} onChange={(e) => setDay(e.target.value)} required />
+        </label>
+        <label>
+          Area
+          <select value={area} onChange={(e) => setArea(Number(e.target.value))}>
+            {DANISH_AREAS.map((a, i) => <option key={a.name} value={i}>{a.name}</option>)}
+          </select>
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary" disabled={busy}>{busy ? 'Downloading and reading… a few minutes' : 'Load and check ships'}</button>
+      </form>
+    </details>
+  );
+}
+
+/** "Loaded 118,686 positions of 248 ships, 2026-12-06 00:00 to 23:59 UTC". */
+export const loadedNote = (i: AisImport) => `Loaded ${count(i.positions, 'position')} of ${count(i.ships, 'ship')}${i.firstAt ? `, ${span(i)}` : ''}.`;

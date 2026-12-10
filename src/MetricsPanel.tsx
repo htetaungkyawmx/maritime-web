@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type Metrics } from './api';
-import { message, percent, seconds } from './format';
+import { message, percent, seconds, sensorWord } from './format';
 
 export function MetricsPanel() {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
@@ -25,7 +25,7 @@ export function MetricsPanel() {
         <tbody>
           {bySensor.map((s) => (
             <tr key={s.sensor}>
-              <td>{s.sensor}</td><td>{s.detections}</td><td>{s.confirmed}</td><td>{s.rejected}</td>
+              <td>{sensorWord(s.sensor)}</td><td>{s.detections}</td><td>{s.confirmed}</td><td>{s.rejected}</td>
               <td>{s.falseAlarmRate === null ? '–' : percent(s.falseAlarmRate)}</td>
             </tr>
           ))}

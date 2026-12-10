@@ -19,6 +19,8 @@ const KINDS: Record<string, Kind> = {
   MEETING: { name: 'Meeting at sea', icon: '🔁', color: '#ff7a3d' },
   POSITION_JUMP: { name: 'Impossible position jump', icon: '⚡', color: '#ff4d6d' },
   IDENTITY_CHANGE: { name: 'Changed identity', icon: '🎭', color: '#b98cff' },
+  // what a ship did that is not a finding
+  PORT_CALL: { name: 'In port', icon: '⚓', color: '#4fd1c5' },
 };
 
 export const kind = (label: string): Kind =>

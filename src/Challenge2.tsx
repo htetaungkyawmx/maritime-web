@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityChart } from './ActivityChart';
+import { DanishDayLoader, loadedNote } from './Ais';
 import { api, type Detection, type RiskLevel, type SatImage, type VesselEvent, type VesselHistory, type VesselSummary } from './api';
 import { Thumb } from './CloseUp';
 import { Why } from './DetectionDetail';
@@ -55,6 +56,7 @@ function TrackLegend({ history }: { history: VesselHistory }) {
     <ul className="map-legend" aria-label="Map legend">
       <li><span className="line" style={{ background: TRACK }} />AIS track</li>
       {kinds.map((k) => <li key={k}><span className="ring" style={{ borderColor: kind(k).color }} />{kind(k).name}</li>)}
+      {history.portCalls?.length > 0 && <li><span className="ring" style={{ borderColor: kind('PORT_CALL').color, background: `${kind('PORT_CALL').color}59` }} />In port</li>}
       {seen && <li><span className="ring" style={{ borderColor: '#5be37d' }} />Satellite saw it</li>}
       {missing && <li><span className="ring dashed" style={{ borderColor: '#ff4d6d' }} />Satellite saw no ship</li>}
     </ul>
@@ -166,12 +168,12 @@ export function Challenge2({ mmsi: wanted }: { mmsi: number | null }) {
     };
   }, [mmsi, version, fail]);
 
-  async function checkAgain() {
+  async function checkAgain(loaded?: string) {
     setChecking(true);
-    setNote('');
+    setNote(loaded ? `${loaded} Checking the ships…` : '');
     try {
       const a = await api.analyseVessels();
-      setNote(`${a.ships} ships, ${a.reports.toLocaleString()} AIS reports checked; ${a.added} new finding${a.added === 1 ? '' : 's'}.`);
+      setNote(`${loaded ? loaded + ' ' : ''}${a.ships} ships, ${a.reports.toLocaleString()} AIS reports checked; ${a.added} new finding${a.added === 1 ? '' : 's'}.`);
       await loadShips();
       setVersion((v) => v + 1);
     } catch (e) {
@@ -213,7 +215,8 @@ export function Challenge2({ mmsi: wanted }: { mmsi: number | null }) {
         </div>
         <span className="spacer" />
         {from && to && <span className="muted">AIS loaded: {utc(from)} to {utc(to)}</span>}
-        <button onClick={checkAgain} disabled={checking}>{checking ? 'Checking…' : 'Check all AIS again'}</button>
+        <button onClick={() => checkAgain()} disabled={checking}>{checking ? 'Checking…' : 'Check all AIS again'}</button>
+        <DanishDayLoader onLoaded={(i) => checkAgain(loadedNote(i))} />
       </header>
       {(error || note) && (
         <p className={error ? 'error page-error' : 'hint page-error'} role={error ? 'alert' : 'status'}>

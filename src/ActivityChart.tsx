@@ -45,7 +45,11 @@ export function ActivityChart({ history }: { history: VesselHistory }) {
     path += `${join ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.kn).toFixed(1)}`;
   });
 
-  const events = history.events.map((e) => ({ ...e, a: Date.parse(e.startedAt), b: Date.parse(e.endedAt) }));
+  // Port calls get a row of their own beside the findings: what it did, not a finding.
+  const events = [
+    ...history.events.map((e) => ({ id: e.id, kind: e.kind, a: Date.parse(e.startedAt), b: Date.parse(e.endedAt) })),
+    ...(history.portCalls ?? []).map((c, i) => ({ id: `port-${i}`, kind: 'PORT_CALL', a: Date.parse(c.arrived), b: Date.parse(c.left) })),
+  ];
   const kinds = [...new Set(events.map((e) => e.kind))];
   const seen = history.sightings.some((s) => s.status === 'SEEN');
   const missing = history.sightings.some((s) => s.status === 'NOT_SEEN');
@@ -76,7 +80,7 @@ export function ActivityChart({ history }: { history: VesselHistory }) {
       </figcaption>
       <div className="chart-box">
         <svg viewBox={`0 0 ${W} ${H}`} role="img"
-          aria-label={`Speed of ${history.name ?? `MMSI ${history.mmsi}`} from ${when(t0, true)} to ${when(t1, true)} UTC, up to ${Math.max(0, ...points.map((p) => p.kn)).toFixed(1)} knots, with ${events.length} findings`}>
+          aria-label={`Speed of ${history.name ?? `MMSI ${history.mmsi}`} from ${when(t0, true)} to ${when(t1, true)} UTC, up to ${Math.max(0, ...points.map((p) => p.kn)).toFixed(1)} knots, with ${history.events.length} findings`}>
           {rows.map((r, i) => (
             <g key={r.key}>
               <line className="lane" x1={PAD.left} x2={W - PAD.right} y1={rowTop(i) + 21} y2={rowTop(i) + 21} />

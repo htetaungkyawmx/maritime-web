@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type Report } from './api';
-import { message, percent, position, pretty, utc } from './format';
+import { message, percent, position, pretty, utc, sensorWord } from './format';
 import { CloseUpFigure } from './CloseUp';
 
 export function ReportPage({ imageId }: { imageId: string }) {
@@ -28,7 +28,7 @@ export function ReportPage({ imageId }: { imageId: string }) {
 
       <h2>Image</h2>
       <p>
-        {image.filename} · {image.sensor}{image.provider && ` · ${image.provider}`} · captured {utc(image.capturedAt)}<br />
+        {image.filename} · {sensorWord(image.sensor)}{image.provider && ` · ${image.provider}`} · captured {utc(image.capturedAt)}<br />
         {position(image.bbox[1], image.bbox[0])} to {position(image.bbox[3], image.bbox[2])}
       </p>
 
