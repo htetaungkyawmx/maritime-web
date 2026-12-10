@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, type Scene } from './api';
+import { api, type Satellite, type Scene } from './api';
 import { message, utc } from './format';
 
 /** Areas at most 20 km across, the largest the server cuts out. Skagen has free AIS from the Danish authority. */
@@ -12,8 +12,27 @@ const AREAS: Record<string, { name: string; bbox: number[] }> = {
 
 const SIDES = ['West (longitude)', 'South (latitude)', 'East (longitude)', 'North (latitude)'];
 
-/** Finds real Sentinel-1 radar pictures of an area and brings one in to analyse. */
+const KINDS: Record<Satellite, { name: string; hint: string; days: number }> = {
+  'sentinel-1': {
+    name: 'Radar (Sentinel-1)',
+    hint: 'Radar sees ships and oil slicks through cloud, day and night, at 10 m per pixel. Each place is pictured every few days.',
+    days: 14,
+  },
+  'sentinel-2': {
+    name: 'Optical (Sentinel-2)',
+    hint: 'A true-colour photo at 10 m per pixel, by day only; clouds hide the sea. Pick a picture with little cloud. Each place is pictured every 5 days.',
+    days: 30,
+  },
+  landsat: {
+    name: 'Thermal (Landsat 8 and 9)',
+    hint: 'Sea surface temperature, measured at 100 m: shows large ships, fires and flares, never people or life rafts. Clouds hide the sea. Each place is pictured every 8 days.',
+    days: 60,
+  },
+};
+
+/** Finds real satellite pictures of an area (radar, optical or thermal) and brings one in to analyse. */
 export function SentinelPanel({ onDone }: { onDone: (imageId: string) => void }) {
+  const [satellite, setSatellite] = useState<Satellite>('sentinel-1');
   const [area, setArea] = useState('singapore');
   const [custom, setCustom] = useState(['', '', '', '']);
   const [days, setDays] = useState(14);
@@ -30,7 +49,7 @@ export function SentinelPanel({ onDone }: { onDone: (imageId: string) => void })
     setScenes(null);
     setSearching(true);
     try {
-      setScenes(await api.scenes(bbox, days));
+      setScenes(await api.scenes(bbox, days, satellite));
     } catch (err) {
       setError(message(err));
     } finally {
@@ -42,8 +61,8 @@ export function SentinelPanel({ onDone }: { onDone: (imageId: string) => void })
     setError('');
     try {
       setWorking({ id: scene.id, step: 'Downloading…' });
-      const image = await api.importScene(scene.id, bbox);
-      setWorking({ id: scene.id, step: 'Finding ships…' });
+      const image = await api.importScene(scene.id, bbox, satellite);
+      setWorking({ id: scene.id, step: satellite === 'landsat' ? 'Finding warm spots…' : 'Finding ships…' });
       await api.finished(await api.analyse(image.id));
       onDone(image.id);
     } catch (err) {
@@ -55,11 +74,19 @@ export function SentinelPanel({ onDone }: { onDone: (imageId: string) => void })
 
   return (
     <form className="stack sentinel" onSubmit={search}>
-      <h3>Real radar pictures</h3>
-      <p className="hint">
-        Sentinel-1 radar sees ships through cloud, day and night, at 10 m per pixel. Each place is pictured every few days.
-        Pictures arrive about a day after they are taken.
-      </p>
+      <h3>Real satellite pictures</h3>
+      <label>
+        Picture type
+        <select value={satellite} onChange={(e) => {
+          const next = e.target.value as Satellite;
+          setSatellite(next);
+          setDays(KINDS[next].days);
+          setScenes(null);
+        }}>
+          {Object.entries(KINDS).map(([key, k]) => <option key={key} value={key}>{k.name}</option>)}
+        </select>
+      </label>
+      <p className="hint">{KINDS[satellite].hint} Pictures arrive about a day after they are taken. All are free.</p>
       <label>
         Area
         <select value={area} onChange={(e) => { setArea(e.target.value); setScenes(null); }}>
@@ -85,6 +112,7 @@ export function SentinelPanel({ onDone }: { onDone: (imageId: string) => void })
           <option value={14}>14 days</option>
           <option value={30}>30 days</option>
           <option value={60}>60 days</option>
+          {satellite !== 'sentinel-1' && <option value={180}>180 days</option>}
         </select>
       </label>
       <button disabled={searching || !!working}>{searching ? 'Searching…' : 'Find pictures'}</button>
@@ -98,7 +126,10 @@ export function SentinelPanel({ onDone }: { onDone: (imageId: string) => void })
                 <span className="open">
                   <strong>{utc(s.capturedAt)}</strong>
                   <span className="muted">
-                    {s.satellite} · {s.orbit ?? 'unknown'} orbit{s.relativeOrbit != null && ` ${s.relativeOrbit}`} · covers {s.coverPct}% of the area
+                    {s.satellite}
+                    {s.mission === 'sentinel-1' && <> · {s.orbit ?? 'unknown'} orbit{s.relativeOrbit != null && ` ${s.relativeOrbit}`}</>}
+                    {' '}· covers {s.coverPct}% of the area
+                    {s.cloudPct != null && <> · {s.cloudPct}% cloud over the whole scene</>}
                   </span>
                 </span>
                 {s.importedImageId ? (

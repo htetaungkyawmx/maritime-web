@@ -165,7 +165,10 @@ export interface AisImport {
   createdAt: string;
 }
 
-/** A real Sentinel-1 radar picture that covers the chosen area. */
+/** sentinel-1 radar, sentinel-2 optical, landsat thermal */
+export type Satellite = 'sentinel-1' | 'sentinel-2' | 'landsat';
+
+/** A real satellite picture that covers the chosen area. */
 export interface Scene {
   id: string;
   capturedAt: string;
@@ -177,20 +180,99 @@ export interface Scene {
   /** set when this area of the picture is already in the dashboard */
   importedImageId: string | null;
   credit: string;
+  mission: Satellite;
+  /** cloud over the whole scene, for optical and thermal pictures */
+  cloudPct: number | null;
 }
 
 export interface Alert {
   id: string;
-  detectionId: string;
+  /** what was seen in a picture; null for SUSPICIOUS alerts */
+  detectionId: string | null;
+  /** the behaviour in a ship's track, for SUSPICIOUS alerts */
+  eventId: string | null;
+  mmsi: number | null;
   severity: 'HIGH' | 'MEDIUM';
-  /** DARK_VESSEL: a ship that does not report itself over AIS */
-  kind: 'HAZARD' | 'DARK_VESSEL';
+  /** DARK_VESSEL: a ship that does not report itself over AIS; SUSPICIOUS: behaviour in a ship's AIS track */
+  kind: 'HAZARD' | 'DARK_VESSEL' | 'SUSPICIOUS';
   message: string;
   label: string;
   confidence: number;
   createdAt: string;
   acknowledgedBy: string | null;
   acknowledgedAt: string | null;
+}
+
+export type EventKind = 'AIS_GAP' | 'LOITERING' | 'MEETING' | 'POSITION_JUMP' | 'IDENTITY_CHANGE';
+
+/** Behaviour in a ship's AIS track worth a second look, with the reasons. */
+export interface VesselEvent {
+  id: string;
+  kind: EventKind;
+  mmsi: number;
+  /** the other ship, for meetings */
+  otherMmsi: number | null;
+  name: string | null;
+  startedAt: string;
+  endedAt: string;
+  lat: number;
+  lon: number;
+  confidence: number;
+  explanation: { summary: string; factors: { name: string; value: string }[] };
+}
+
+export interface VesselSighting {
+  imageId: string;
+  capturedAt: string;
+  satellite: string;
+  sensor: string;
+  /** SEEN: a ship where its AIS put it; NOT_SEEN: the picture shows none there */
+  status: 'SEEN' | 'NOT_SEEN';
+  detectionId: string | null;
+  metres: number | null;
+  aisLat: number;
+  aisLon: number;
+  note: string;
+}
+
+/** One ship's past: its AIS track, what it did that is worth a look, and the satellite pictures that show it. */
+export interface VesselHistory {
+  mmsi: number;
+  name: string | null;
+  kind: string | null;
+  reports: number;
+  first: string;
+  last: string;
+  track: { lon: number; lat: number; at: string; sogKn: number | null }[];
+  events: VesselEvent[];
+  sightings: VesselSighting[];
+  timeline: { at: string; what: string; text: string }[];
+}
+
+export interface VesselAnalysis {
+  ships: number;
+  reports: number;
+  found: Record<string, number>;
+  added: number;
+  from: string | null;
+  to: string | null;
+}
+
+/** An IAMSAR-style search plan for one hour of a drift prediction. */
+export interface SearchPlan {
+  hour: number;
+  time: string;
+  datumLat: number;
+  datumLon: number;
+  driftNm: number;
+  driftTowardDeg: number;
+  eNm: number;
+  factor: number;
+  radiusNm: number;
+  rectangleLengthNm: number | null;
+  rectangleWidthNm: number | null;
+  pattern: string;
+  explanation: Explanation;
 }
 
 export interface Report {
@@ -261,9 +343,10 @@ export const api = {
   loadAis: (form: FormData) => request<AisImport>('POST', '/ais', form),
   aisImports: () => request<AisImport[]>('GET', '/ais'),
   danishAis: (imageId: string) => request<AisImport[]>('POST', `/images/${imageId}/ais/danish`),
-  scenes: (bbox: number[], days: number) => request<Scene[]>('GET', `/sentinel/scenes?bbox=${bbox.join(',')}&days=${days}`),
-  importScene: (sceneId: string, bbox: number[]) =>
-    request<SatImage>('POST', '/sentinel/imports', { sceneId, minLon: bbox[0], minLat: bbox[1], maxLon: bbox[2], maxLat: bbox[3] }),
+  scenes: (bbox: number[], days: number, satellite: Satellite = 'sentinel-1') =>
+    request<Scene[]>('GET', `/sentinel/scenes?bbox=${bbox.join(',')}&days=${days}&satellite=${satellite}`),
+  importScene: (sceneId: string, bbox: number[], satellite: Satellite = 'sentinel-1') =>
+    request<SatImage>('POST', '/sentinel/imports', { sceneId, minLon: bbox[0], minLat: bbox[1], maxLon: bbox[2], maxLat: bbox[3], satellite }),
   analyse: (imageId: string) => request<Job>('POST', '/jobs', { imageId }),
   search: (form: FormData) => request<Job>('POST', '/searches', form),
 
@@ -288,6 +371,11 @@ export const api = {
   sea: (id: string, at?: string) => request<SeaState>('GET', `/detections/${id}/sea${at ? `?at=${encodeURIComponent(at)}` : ''}`),
 
   openAlerts: () => request<Alert[]>('GET', '/alerts?unacknowledged=true'),
+  searchPlan: (detectionId: string, driftId: string, hour: number) =>
+    request<SearchPlan>('GET', `/detections/${detectionId}/drift/${driftId}/search-area?hour=${hour}`),
+  vesselEvents: () => request<VesselEvent[]>('GET', '/vessels/events'),
+  vesselHistory: (mmsi: number) => request<VesselHistory>('GET', `/vessels/${mmsi}`),
+  analyseVessels: () => request<VesselAnalysis>('POST', '/vessels/analyses', {}),
   acknowledge: (id: string) => request<Alert>('POST', `/alerts/${id}/ack`),
   report: (imageId: string) => request<Report>('GET', `/reports/${imageId}`),
   metrics: () => request<Metrics>('GET', '/metrics'),

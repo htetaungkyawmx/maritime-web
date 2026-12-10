@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AisPanel } from './Ais';
-import { api, type AisCheck, type Alert, type Detection, type Drift, type SatImage } from './api';
+import { api, type AisCheck, type Alert, type Detection, type Drift, type SatImage, type VesselHistory } from './api';
 import { Thumb } from './CloseUp';
 import { DetectionDetail } from './DetectionDetail';
 import { message, percent, pretty, utc } from './format';
@@ -12,8 +12,9 @@ import { Summary } from './Summary';
 import { UploadPanel } from './UploadPanel';
 import { SentinelPanel } from './SentinelPanel';
 import { useAlertStream } from './useAlertStream';
+import { VesselDetail, VesselsPanel } from './Vessels';
 
-type Tab = 'alerts' | 'detections' | 'upload' | 'metrics';
+type Tab = 'alerts' | 'detections' | 'ships' | 'upload' | 'metrics';
 
 export function Dashboard({ user, onLogout }: { user: string; onLogout: () => void }) {
   const [tab, setTab] = useState<Tab>('alerts');
@@ -27,6 +28,7 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
   const [selected, setSelected] = useState<Detection | null>(null);
   const [drift, setDrift] = useState<Drift | null>(null);
   const [hour, setHour] = useState(0);
+  const [history, setHistory] = useState<VesselHistory | null>(null);
   const [error, setError] = useState('');
 
   const fail = useCallback((e: unknown) => setError(message(e)), []);
@@ -61,8 +63,18 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
     () => api.openAlerts().then(setAlerts, fail),
   );
 
+  async function openShip(mmsi: number) {
+    try {
+      select(null);
+      setHistory(await api.vesselHistory(mmsi));
+    } catch (e) {
+      fail(e);
+    }
+  }
+
   const selectedId = useRef('');
   function select(d: Detection | null) {
+    if (d) setHistory(null);
     selectedId.current = d?.id ?? '';
     setSelected(d);
     setDrift(null);
@@ -83,6 +95,10 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
   }
 
   async function openAlert(alert: Alert) {
+    if (alert.detectionId === null) {
+      if (alert.mmsi !== null) openShip(alert.mmsi);
+      return;
+    }
     try {
       const d = await api.detection(alert.detectionId);
       setImageId(d.properties.imageId);
@@ -115,6 +131,7 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
   const tabs: [Tab, string][] = [
     ['alerts', `Alerts (${alerts.length})`],
     ['detections', `Detections (${visible.length})`],
+    ['ships', 'Ships'],
     ['upload', 'New image'],
     ['metrics', 'Metrics'],
   ];
@@ -128,6 +145,7 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
           {images.map((i) => <option key={i.id} value={i.id}>{i.sensor} · {utc(i.capturedAt)} · {i.filename}</option>)}
         </select>
         {imageId && <a href={`#report/${imageId}`}>Report</a>}
+        <a href={`/api/v1/detections/export.kml${imageId ? `?imageId=${imageId}` : ''}`} download title="Results as KML, for Google Earth and SAR planning tools">KML</a>
         <span className="spacer" />
         <span className={connected ? 'live on' : 'live'}>{connected ? 'Live' : 'Reconnecting…'}</span>
         <span className="muted">{user}</span>
@@ -137,13 +155,15 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
       <Summary detections={visible} alerts={alerts} images={imageId ? images.filter((i) => i.id === imageId) : images} checks={checks} />
 
       <main>
-        <MapView image={images.find((i) => i.id === imageId)} detections={visible} checks={checks} selected={selected} drift={drift} hour={hour} onHour={setHour} onSelect={select} />
+        <MapView image={images.find((i) => i.id === imageId)} detections={visible} checks={checks} selected={selected} drift={drift} hour={hour} onHour={setHour} onSelect={select} history={history} />
 
         <aside>
           {error && (
             <p className="error" role="alert">{error} <button className="link" onClick={() => setError('')}>Dismiss</button></p>
           )}
-          {selected ? (
+          {history && !selected ? (
+            <VesselDetail key={history.mmsi} history={history} onBack={() => setHistory(null)} onShip={openShip} />
+          ) : selected ? (
             <DetectionDetail
               key={selected.id}
               detection={selected}
@@ -172,9 +192,10 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
                   {alerts.map((a) => (
                     <li key={a.id} className={`card ${a.severity}`}>
                       <button className="open with-thumb" onClick={() => openAlert(a)}>
-                        <Thumb id={a.detectionId} label={a.label} />
+                        {a.detectionId ? <Thumb id={a.detectionId} label={a.label} /> : <span className="thumb none" aria-hidden="true">{kind(a.label).icon}</span>}
                         <span className="text">
                           <strong>{kind(a.label).icon} {a.severity} · {a.kind === 'DARK_VESSEL' ? 'Vessel with no AIS' : kind(a.label).name}</strong>
+                          {a.kind === 'SUSPICIOUS' && <span>{a.message.split(' (')[0]}</span>}
                           <span className="muted">{percent(a.confidence)} confidence · {utc(a.createdAt)}</span>
                         </span>
                       </button>
@@ -233,6 +254,7 @@ export function Dashboard({ user, onLogout }: { user: string; onLogout: () => vo
                   </details>
                 </div>
               )}
+              {tab === 'ships' && <VesselsPanel onOpen={openShip} />}
               {tab === 'metrics' && <MetricsPanel />}
             </>
           )}

@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { AisSection } from './Ais';
-import { api, type Detection, type Drift, type DriftInput, type Explanation, type Status, type VesselCheck } from './api';
+import { api, type Detection, type Drift, type DriftInput, type Explanation, type SearchPlan, type Status, type VesselCheck } from './api';
 import { area, isMock, message, percent, position, pretty, utc } from './format';
 import { CloseUpFigure } from './CloseUp';
 import { SeaCard } from './SeaCard';
@@ -16,6 +16,36 @@ export function Why({ explanation }: { explanation: Explanation }) {
         ))}
       </dl>
     </>
+  );
+}
+
+/** The IAMSAR-style plan for the hour shown, with downloads for SAR planning tools. */
+function SearchPlanBox({ detectionId, driftId, hour }: { detectionId: string; driftId: string; hour: number }) {
+  const [plan, setPlan] = useState<SearchPlan | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.searchPlan(detectionId, driftId, hour).then((p) => live && setPlan(p), () => live && setPlan(null));
+    return () => {
+      live = false;
+    };
+  }, [detectionId, driftId, hour]);
+  if (!plan) return null;
+  const base = `/api/v1/detections/${detectionId}/drift/${driftId}/search-area?hour=${plan.hour}`;
+  return (
+    <details className="box">
+      <summary><strong>Search plan (IAMSAR)</strong> · {(2 * plan.radiusNm).toFixed(1)} × {(2 * plan.radiusNm).toFixed(1)} NM</summary>
+      <dl className="facts">
+        <div><dt>Datum</dt><dd>{position(plan.datumLat, plan.datumLon)}, {plan.driftNm.toFixed(1)} NM toward {Math.round(plan.driftTowardDeg)}°</dd></div>
+        <div><dt>Radius</dt><dd>R = {plan.factor} × E = {plan.radiusNm.toFixed(2)} NM (E = {plan.eNm.toFixed(2)} NM)</dd></div>
+        {plan.rectangleLengthNm !== null && (
+          <div><dt>Model</dt><dd>{plan.rectangleLengthNm.toFixed(1)} × {plan.rectangleWidthNm!.toFixed(1)} NM along the drift holds 90% of runs</dd></div>
+        )}
+        <div><dt>Pattern</dt><dd>{plan.pattern}</dd></div>
+      </dl>
+      <p>
+        Download: <a href={`${base}&format=kml`} download>KML</a> · <a href={`${base}&format=geojson`} download>GeoJSON</a>
+      </p>
+    </details>
   );
 }
 
@@ -125,6 +155,7 @@ export function DetectionDetail({ detection, ais, aisCoverage, drift, hour, onDr
             )}
             {drift.ashoreHour !== null && hour >= drift.ashoreHour && <p><span className="badge ashore">Ashore</span></p>}
             <Why explanation={drift.explanation} />
+            <SearchPlanBox detectionId={detection.id} driftId={drift.id} hour={hour} />
           </div>
         )}
         <form className="stack" onSubmit={predict}>

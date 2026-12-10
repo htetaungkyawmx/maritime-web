@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import { Fragment, useEffect, useState } from 'react';
 import { AttributionControl, Circle, CircleMarker, ImageOverlay, MapContainer, Marker, Polygon, Polyline, Rectangle, TileLayer, Tooltip, useMap } from 'react-leaflet';
-import type { AisCheck, AisShip, Detection, Drift, SatImage } from './api';
+import type { AisCheck, AisShip, Detection, Drift, SatImage, VesselHistory } from './api';
 import { area, distanceKm, percent } from './format';
 import { kind, type Kind } from './kinds';
 import { LayerPanel, useLayers } from './Layers';
@@ -168,16 +168,21 @@ interface Props {
   hour: number;
   onHour: (hour: number) => void;
   onSelect: (d: Detection) => void;
+  /** a ship's past, drawn as its track with what it did */
+  history?: VesselHistory | null;
 }
 
-export function MapView({ image, detections, checks, selected, drift, hour, onHour, onSelect }: Props) {
+const TRACK_COLOR = '#7fd4ff';
+
+export function MapView({ image, detections, checks, selected, drift, hour, onHour, onSelect, history }: Props) {
   const box: Bounds | null = image ? [[image.bbox[1], image.bbox[0]], [image.bbox[3], image.bbox[2]]] : null;
   const route = drift?.path.map((s): [number, number] => [s.lat, s.lon]) ?? [];
   const step = drift?.path[hour];
   const zone = drift?.spread?.hours[hour];
   const cloud = drift?.spread?.hours.flatMap((h) => h.zone90.flat().map(([lon, lat]): [number, number] => [lat, lon])) ?? [];
   const here = selected && around([[selected.geometry.coordinates[1], selected.geometry.coordinates[0]]]);
-  const focus = around([...route, ...cloud]) ?? here ?? box ?? around(detections.map((d) => [d.geometry.coordinates[1], d.geometry.coordinates[0]]));
+  const track = history?.track.map((p): [number, number] => [p.lat, p.lon]) ?? [];
+  const focus = around(track) ?? around([...route, ...cloud]) ?? here ?? box ?? around(detections.map((d) => [d.geometry.coordinates[1], d.geometry.coordinates[0]]));
 
   const [layers, setLayers] = useLayers();
   const counts = [...detections.reduce((m, d) => m.set(d.properties.label, (m.get(d.properties.label) ?? 0) + 1), new Map<string, number>())];
@@ -255,6 +260,26 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
           </Fragment>
         );
       })}
+
+      {history && (
+        <>
+          <Polyline positions={track} pathOptions={{ color: TRACK_COLOR, weight: 2.5, opacity: 0.9 }} interactive={false} />
+          {track.length > 0 && <CircleMarker center={track[track.length - 1]} radius={5} pathOptions={{ color: '#ffffff', weight: 2, fillColor: TRACK_COLOR, fillOpacity: 1 }}>
+            <Tooltip direction="right" offset={[8, 0]} className="tag">Last AIS · {history.name ?? `MMSI ${history.mmsi}`}</Tooltip>
+          </CircleMarker>}
+          {history.events.map((e) => (
+            <CircleMarker key={e.id} center={[e.lat, e.lon]} radius={9} pathOptions={{ color: kind(e.kind).color, weight: 3, fillOpacity: 0.25 }}>
+              <Tooltip permanent={layers.labels} direction="right" offset={[10, 0]} className="tag">{kind(e.kind).icon} {kind(e.kind).name} · {percent(e.confidence)}</Tooltip>
+            </CircleMarker>
+          ))}
+          {history.sightings.map((s) => (
+            <CircleMarker key={s.imageId} center={[s.aisLat, s.aisLon]} radius={6}
+              pathOptions={{ color: s.status === 'SEEN' ? '#5be37d' : '#ff4d6d', weight: 2, dashArray: s.status === 'SEEN' ? undefined : '3 3', fillOpacity: 0 }}>
+              <Tooltip direction="right" offset={[8, 0]} className="tag">🛰️ {s.note}</Tooltip>
+            </CircleMarker>
+          ))}
+        </>
+      )}
 
       {step && (
         <>
