@@ -1,6 +1,6 @@
 import L from 'leaflet';
 import { Fragment, useEffect, useState } from 'react';
-import { AttributionControl, Circle, CircleMarker, ImageOverlay, MapContainer, Marker, Polygon, Polyline, Rectangle, TileLayer, Tooltip, useMap } from 'react-leaflet';
+import { AttributionControl, Circle, CircleMarker, ImageOverlay, MapContainer, Marker, Polygon, Polyline, Rectangle, ScaleControl, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import type { AisCheck, AisShip, Detection, Drift, SatImage, VesselHistory } from './api';
 import { area, distanceKm, percent } from './format';
 import { kind, type Kind } from './kinds';
@@ -57,8 +57,48 @@ function around(points: [number, number][]): Bounds | null {
   return [[Math.min(...lats), Math.min(...lons)], [Math.max(...lats), Math.max(...lons)]];
 }
 
+/** Roughly the size of a label on screen, in pixels, to the right of its marker. */
+const LABEL_W = 170;
+const LABEL_H = 22;
+/** People who may need rescue first, then what is not yet known, then the rest. */
+const LABEL_FIRST = ['life_raft', 'person', 'unknown_object'];
+
+/**
+ * Which markers have room for a label at this zoom: labels that would cover each other are left for the mouse to
+ * show. The open one goes first, then the kinds in LABEL_FIRST, then the more confident.
+ */
+function Room({ detections, selected, onChange }: { detections: Detection[]; selected?: string; onChange: (ids: Set<string>) => void }) {
+  const map = useMap();
+  const [zoom, setZoom] = useState(map.getZoom());
+  useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
+  const key = detections.map((d) => d.id).join() + selected + zoom;
+  useEffect(() => {
+    const rank = (d: Detection) => {
+      const first = LABEL_FIRST.indexOf(d.properties.label);
+      return [d.id === selected ? 0 : 1, first < 0 ? LABEL_FIRST.length : first, -d.properties.confidence];
+    };
+    const order = [...detections].sort((a, b) => {
+      const [x, y] = [rank(a), rank(b)];
+      return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+    });
+    const taken: { x: number; y: number }[] = [];
+    const ids = new Set<string>();
+    for (const d of order) {
+      const p = map.latLngToLayerPoint([d.geometry.coordinates[1], d.geometry.coordinates[0]]);
+      // marker plus label to its right; a marker under a label hides it as much as another label
+      if (taken.every((q) => Math.abs(p.x - q.x) > LABEL_W || Math.abs(p.y - q.y) > LABEL_H)) {
+        taken.push(p);
+        ids.add(d.id);
+      }
+    }
+    onChange(ids);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, map]);
+  return null;
+}
+
 /** Fits the map to the bounds, keeping clear of the layer panel (left) and the playback bar (bottom). */
-function Focus({ bounds, left, bottom }: { bounds: Bounds | null; left: number; bottom: number }) {
+function Focus({ bounds, left, bottom, maxZoom }: { bounds: Bounds | null; left: number; bottom: number; maxZoom: number }) {
   const map = useMap();
   const key = JSON.stringify(bounds);
   useEffect(() => {
@@ -66,10 +106,10 @@ function Focus({ bounds, left, bottom }: { bounds: Bounds | null; left: number; 
     // Not animated: Leaflet ignores a new target while it is still animating to the last one.
     // On a narrow map, giving the panel its full width would leave too little room to show anything.
     const clear = Math.min(left, map.getSize().x * 0.3);
-    if (b) map.fitBounds(b, { paddingTopLeft: [clear, 40], paddingBottomRight: [40, bottom], maxZoom: 15, animate: false });
+    if (b) map.fitBounds(b, { paddingTopLeft: [clear, 40], paddingBottomRight: [40, bottom], maxZoom, animate: false });
     // Only a new place to show moves the map; opening the panel or a drift bar does not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, map]);
+  }, [key, map, maxZoom]);
   return null;
 }
 
@@ -185,6 +225,7 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
   const focus = around(track) ?? around([...route, ...cloud]) ?? here ?? box ?? around(detections.map((d) => [d.geometry.coordinates[1], d.geometry.coordinates[0]]));
 
   const [layers, setLayers] = useLayers();
+  const [roomy, setRoomy] = useState<Set<string>>(new Set());
   const counts = [...detections.reduce((m, d) => m.set(d.properties.label, (m.get(d.properties.label) ?? 0) + 1), new Map<string, number>())];
   // The open one stays on the map even when its kind is switched off.
   const onMap = detections.filter((d) => d.id === selected?.id || !layers.hidden.includes(d.properties.label));
@@ -200,12 +241,15 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
     <MapContainer center={[1.25, 103.85]} zoom={9} className="map" zoomControl={false} attributionControl={false}>
       {/* The OpenStreetMap credit must stay visible (its licence requires it); only Leaflet's own prefix goes. */}
       <AttributionControl position="bottomright" prefix={false} />
+      <ScaleControl position="bottomright" imperial={false} />
       <TileLayer
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         className="tiles"
       />
-      <Focus bounds={focus} left={layers.collapsed ? 40 : 270} bottom={drift ? 110 : 40} />
+      {/* A ship that stayed put would otherwise fill the map with plain sea: show what is around it */}
+      <Focus bounds={focus} left={layers.collapsed ? 40 : 270} bottom={drift ? 110 : 40} maxZoom={track.length > 0 ? 12 : 15} />
+      <Room detections={onMap} selected={selected?.id} onChange={setRoomy} />
       {image && box && layers.picture && <Picture key={image.id} image={image} bounds={box} opacity={layers.opacity} />}
       {box && <Rectangle bounds={box} pathOptions={{ color: '#8ea3bd', weight: 1, fill: false, dashArray: '4 4' }} interactive={false} />}
 
@@ -219,7 +263,8 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
         // Leaflet only reads the style and icon it was created with, so state goes in the key.
         const isDark = dark.has(d.id);
         const ship = onAis.get(d.id);
-        const key = d.id + active + status + layers.labels + isDark + (ship?.mmsi ?? '');
+        const label = layers.labels && roomy.has(d.id);
+        const key = d.id + active + status + label + isDark + (ship?.mmsi ?? '');
         return (
           <Fragment key={d.id}>
             {ring && (
@@ -231,7 +276,7 @@ export function MapView({ image, detections, checks, selected, drift, hour, onHo
               />
             )}
             <Marker key={'pin' + key} position={[lat, lon]} icon={pin(k, status, active, isDark ? 'dark' : ship)} opacity={faded ? 0.5 : 1} eventHandlers={{ click: () => onSelect(d) }}>
-              <Tooltip permanent={layers.labels} direction="right" offset={[active ? 20 : 16, 0]} className="tag">
+              <Tooltip permanent={label} direction="right" offset={[active ? 20 : 16, 0]} className="tag">
                 {k.name} · {percent(d.properties.confidence)}
                 {status === 'CONFIRMED' && ' ✓'}
                 {status === 'REJECTED' && ' · false alarm'}
