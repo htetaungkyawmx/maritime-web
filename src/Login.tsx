@@ -21,7 +21,7 @@ export function Login({ onLogin }: { onLogin: (user: Me) => void }) {
 
   return (
     <form className="login" onSubmit={submit}>
-      <h1>Maritime Safety</h1>
+      <h1>AIOceanEye</h1>
       <label>
         Username
         <input name="username" autoComplete="username" required autoFocus />

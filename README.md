@@ -1,4 +1,4 @@
-# Maritime safety dashboard
+# AIOceanEye dashboard
 
 The browser side of the `maritime-api` repository: alerts, detections on the map, drift with its search areas,
 ships and their behaviour, satellite pictures to fetch or upload, and accuracy metrics. React, TypeScript, Vite and

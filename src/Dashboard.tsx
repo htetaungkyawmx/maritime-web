@@ -141,7 +141,7 @@ export function Dashboard({ user, onLogout }: { user: Me; onLogout: () => void }
   return (
     <div className="app">
       <header>
-        <strong>Maritime Safety</strong>
+        <strong>AIOceanEye</strong>
         <select aria-label="Image" value={imageId} onChange={(e) => changeImage(e.target.value)}>
           <option value="">All images</option>
           {images.map((i) => <option key={i.id} value={i.id}>{i.sensor} · {utc(i.capturedAt)} · {i.filename}</option>)}
